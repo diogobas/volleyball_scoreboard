@@ -296,6 +296,19 @@ O projeto usa Capacitor 8 para incluir a aplicação React em um app Android. A 
 - Android mínimo: 7.0 (API 24), com Android System WebView atualizado.
 - SDK de compilação e destino: API 36.
 
+### Teste interno no Android 6
+
+O Galaxy Tab S SM-T800 (Android 6.0.1) foi validado no teste interno do Google Play com a versão 1.2.3 (código 11). A compilação é separada e usa Capacitor 7, SDK mínimo 23, SDK de destino 36 e polyfills para o WebView antigo. O Capacitor 7 oferece suporte oficial ao SDK de destino 35, portanto valide esta compilação no tablet e em Android atual a cada atualização.
+
+Com as dependências do projeto instaladas, Python 3.12+, JDK 21 e SDK Android 36, gere um dos artefatos abaixo. Use um código de versão novo para o próximo envio à Play Store. O AAB usa a chave de upload configurada em `android/keystore.properties`.
+
+```sh
+python3 scripts/build-android6.py apk --version-name 1.2.3 --version-code 11
+python3 scripts/build-android6.py bundle --version-name 1.2.3 --version-code 11
+```
+
+Os arquivos ficam em `artifacts/android/`. O APK usa o identificador `com.diogobastos.volleyballscoreboard.android6test` e permite instalação em paralelo. O AAB usa o identificador da loja. Antes de enviar o AAB no teste interno, selecione **Turn off protection for this release** em **Automatic protection**. Esse recurso do Play Console exige SDK mínimo 24. Confira se a conta do tablet participou do teste, instale pela loja e verifique a abertura, a pontuação e a orientação horizontal. [Proteção automática por lançamento](https://support.google.com/googleplay/android-developer/answer/10183279)
+
 ### Preparar o ambiente
 
 Instale o Android Studio, o JDK 21 e o SDK Android 36. No SDK Manager, instale também Android SDK Build-Tools 36 e Platform-Tools. Configure o caminho do SDK pelo Android Studio ou crie `android/local.properties` com `sdk.dir=/caminho/do/seu/Android/sdk`. Esse arquivo é local e não deve ser enviado ao Git.
