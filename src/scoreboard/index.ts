@@ -1,0 +1,1 @@
+export { ScoreboardApp } from './ScoreboardApp';
