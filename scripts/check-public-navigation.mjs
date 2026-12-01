@@ -1,9 +1,17 @@
-import { currentPeriod, periodTitle } from '../src/game/seasonPeriods';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright-core');
 const baseUrl = process.env.BASE_URL ?? 'http://127.0.0.1:5173';
 const group = { id: '11111111-1111-4111-8111-111111111111', name: 'Public navigation test', display_id: 'G-1', time_zone: 'America/Toronto' };
+const defaultSeason = 'legacy:2026:fall';
+const seasonOptions = [
+  { id: defaultSeason, name: 'Fall 2026', kind: 'legacy' },
+  { id: 'legacy:2026:summer', name: 'Summer 2026', kind: 'legacy' },
+  { id: 'legacy:2025:fall', name: 'Fall 2025', kind: 'legacy' },
+  { id: 'year:2026', name: 'All periods · 2026', kind: 'annual' },
+];
+const catalog = id => ({ selection: seasonOptions.find(item => item.id === id) ?? seasonOptions[0], options: seasonOptions });
+
 const allMatches = Array.from({ length: 26 }, (_, i) => ({
   id: `22222222-2222-4222-8222-${String(i).padStart(12,'0')}`,
   started_at: '2025-11-07T23:00:00Z', closed_at: '2025-11-08T01:00:00Z',
@@ -24,18 +32,18 @@ try {
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const args = request.postDataJSON(); const name = url.pathname.split('/').at(-1);
     if (name === 'public_group_info') return route.fulfill({ headers, json: { id: group.id } });
-    if (name === 'public_group_period_summary') {
+    if (name === 'public_group_season_summary') {
       requests++;
-      const matches = args.p_season === 2024 ? [] : allMatches;
-      return route.fulfill({ headers, json: { group, period: args.p_period, season: args.p_season ?? 2026, page: args.p_page, page_size: 25,
-        seasons: [2026,2025,2024], match_count: matches.length, participant_count: 1, attendance_day_count: 3, point_count: 20, fallback_dates: 0, players,
+      const matches = allMatches;
+      return route.fulfill({ headers, json: { group, catalog: catalog(args.p_season_id), page: args.p_page, page_size: 25,
+        match_count: matches.length, participant_count: 1, attendance_day_count: 3, point_count: 20, fallback_dates: 0, players,
         matches: matches.slice((args.p_page-1)*25,args.p_page*25) } });
     }
-    if (name === 'public_player_profile') {
+    if (name === 'public_player_season_profile') {
       assert.equal(args.p_player_ref, 'P-1');
-      const matches = args.p_period === 'summer' ? [] : allMatches;
+      const matches = args.p_season_id === 'legacy:2026:summer' ? [] : allMatches;
       return route.fulfill({ headers, json: { group, player: { id: players[0].id, display_id: 'P-1', name: 'Alex', category: 'regular', sex: 'female', preferred_positions: ['S', 'OH'], removed: false },
-        season: args.p_season ?? 2026, period: args.p_period, seasons: [2026, 2025], page: args.p_page, page_size: args.p_page_size,
+        catalog: catalog(args.p_season_id), page: args.p_page, page_size: args.p_page_size,
         statistics: { points: matches.length ? 20 : 0, matches: matches.length, wins: matches.length ? 2 : 0, days: matches.length ? 2 : 0, attendance_day_count: matches.length ? 3 : 0 },
         match_count: matches.length, matches: matches.slice((args.p_page - 1) * args.p_page_size, args.p_page * args.p_page_size).map(match => ({ ...match, player_points: 3, player_teams: ['A'], player_result: 'win' })) } });
     }
@@ -61,14 +69,13 @@ try {
   const nav = () => page.getByRole('tablist', { name: 'Group sections' });
   const selected = async label => assert.equal(await nav().getByRole('tab', { name: label, exact: true }).getAttribute('aria-selected'), 'true');
   await page.goto(`${baseUrl}/#/groups/${group.display_id}`);
-  await page.getByRole('heading', { name: `Season overview · ${periodTitle(2026, currentPeriod())}`, exact: true }).waitFor();
+  await page.getByRole('heading', { name: `Season overview · Fall 2026`, exact: true }).waitFor();
   await selected('Overview');
   assert.equal(await page.getByRole('table').count(), 0);
   assert.equal(await page.getByRole('link', { name: 'View match', exact: true }).count(), 0);
-  const initialRequests = requests;
   await page.getByRole('link', { name: 'View matches', exact: true }).click();
-  await page.getByRole('heading', { name: `Matches · ${periodTitle(2026, currentPeriod())}`, exact: true }).waitFor(); await selected('Matches');
-  assert.equal(requests, initialRequests);
+  await page.getByRole('heading', { name: `Matches · Fall 2026`, exact: true }).waitFor(); await selected('Matches');
+  const initialRequests = requests;
   const firstCard = page.locator('.MuiPaper-root').filter({ has: page.getByRole('heading', { name: 'Home 1 1 × 0 Away', exact: true }) });
   await firstCard.getByRole('button', { name: 'Retry scorers', exact: true }).waitFor();
   failScorers = false;
@@ -101,7 +108,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await nav().getByRole('tab', { name: 'Overview', exact: true }).click();
   await page.getByRole('link', { name: 'View players', exact: true }).click();
-  await page.getByRole('table', { name: `Player statistics for season ${periodTitle(2026, currentPeriod())}` }).waitFor();
+  await page.getByRole('table', { name: `Player statistics for season Fall 2026` }).waitFor();
   await page.getByRole('table').getByText('Regular', { exact: true }).waitFor();
   await page.getByRole('columnheader',{name:'Win rate',exact:true}).waitFor();
   await page.getByRole('cell',{name:'50%',exact:true}).waitFor();
@@ -110,8 +117,8 @@ try {
   await page.screenshot({path:'artifacts/public-navigation/player-rates-mobile.png',fullPage:true});
   await selected('Players'); assert.equal(requests, initialRequests);
   assert.equal(await page.getByRole('link', { name: 'View match', exact: true }).count(), 0);
-  await page.getByRole('combobox', { name: 'Year', exact: true }).selectOption('2025');
-  await page.getByRole('table', { name: `Player statistics for season ${periodTitle(2025, currentPeriod())}` }).waitFor(); await selected('Players');
+  await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption('legacy:2025:fall');
+  await page.getByRole('table', { name: `Player statistics for season Fall 2025` }).waitFor(); await selected('Players');
   await page.getByRole('table').getByRole('link', { name: 'Alex', exact: true }).click();
   await page.getByRole('heading', { name: 'Alex', exact: true }).waitFor();
   await page.getByText('Regular', { exact: true }).waitFor();
@@ -119,7 +126,7 @@ try {
   await page.getByText('Female', { exact: true }).waitFor();
   await page.getByText('Setter (S)', { exact: true }).waitFor();
   await page.getByText('Opposite Hitter (O)', { exact: true }).waitFor();
-  await page.getByRole('heading', { name: `Statistics · ${periodTitle(2025, currentPeriod())}`, exact: true }).waitFor();
+  await page.getByRole('heading', { name: `Statistics · Fall 2025`, exact: true }).waitFor();
   await page.getByRole('heading', { name: 'Match history', exact: true }).waitFor();
   await page.getByText('2 / 3 · 66.7%', { exact: true }).waitFor();
   await page.getByRole('link', { name: 'Go to next page', exact: true }).click();
@@ -133,20 +140,20 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await page.screenshot({ path: 'artifacts/public-navigation/player-profile-desktop.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('combobox', { name: 'Year', exact: true }).selectOption('2026');
-  await page.getByRole('heading', { name: `Statistics · ${periodTitle(2026, currentPeriod())}`, exact: true }).waitFor();
-  await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption('summer');
+  await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption(defaultSeason);
+  await page.getByRole('heading', { name: `Statistics · Fall 2026`, exact: true }).waitFor();
+  await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption('legacy:2026:summer');
   await page.getByRole('heading', { name: 'Statistics · Summer 2026', exact: true }).waitFor();
   await page.getByText('No recorded participation in this period.', { exact: true }).waitFor();
-  await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption(currentPeriod());
-  await page.getByRole('heading', { name: `Statistics · ${periodTitle(2026, currentPeriod())}`, exact: true }).waitFor();
-  await page.getByRole('combobox', { name: 'Year', exact: true }).selectOption('2025');
-  await page.getByRole('heading', { name: `Statistics · ${periodTitle(2025, currentPeriod())}`, exact: true }).waitFor();
+  await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption(defaultSeason);
+  await page.getByRole('heading', { name: `Statistics · Fall 2026`, exact: true }).waitFor();
+  await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption('legacy:2025:fall');
+  await page.getByRole('heading', { name: `Statistics · Fall 2025`, exact: true }).waitFor();
   await page.getByRole('link', { name: '← Back to players', exact: true }).click();
-  await page.getByRole('table', { name: `Player statistics for season ${periodTitle(2025, currentPeriod())}` }).waitFor(); await selected('Players');
+  await page.getByRole('table', { name: `Player statistics for season Fall 2025` }).waitFor(); await selected('Players');
 
   await nav().getByRole('tab', { name: 'Matches', exact: true }).click();
-  await page.getByRole('heading', { name: `Matches · ${periodTitle(2025, currentPeriod())}`, exact: true }).waitFor(); await selected('Matches');
+  await page.getByRole('heading', { name: `Matches · Fall 2025`, exact: true }).waitFor(); await selected('Matches');
   assert.equal(await page.getByRole('table').count(), 0);
   await page.getByRole('link', { name: 'Go to next page', exact: true }).click();
   await page.getByText('Page 2 of 6', { exact: true }).waitFor();
@@ -164,10 +171,10 @@ try {
   await page.screenshot({path:'artifacts/public-navigation/match-statistics-mobile.png',fullPage:true});
   await page.getByRole('link', { name: '← Back to matches', exact: true }).click();
   await page.getByText('Page 2 of 6', { exact: true }).waitFor(); await selected('Matches');
-  assert.equal(await page.getByRole('combobox', { name: 'Year', exact: true }).inputValue(), '2025');
+  assert.equal(await page.getByRole('combobox', { name: 'Season', exact: true }).inputValue(), 'legacy:2025:fall');
   await page.reload(); await page.getByText('Page 2 of 6', { exact: true }).waitFor(); await selected('Matches');
   await nav().getByRole('tab', { name: 'Overview', exact: true }).click();
-  await page.getByRole('heading', { name: `Season overview · ${periodTitle(2025, currentPeriod())}`, exact: true }).waitFor();
+  await page.getByRole('heading', { name: `Season overview · Fall 2025`, exact: true }).waitFor();
   await page.goBack(); await page.getByText('Page 2 of 6', { exact: true }).waitFor(); await selected('Matches');
   assert.equal(await page.getByRole('link', { name: 'View match', exact: true }).count(),5);
   await page.getByRole('combobox', { name: 'Matches per page', exact: true }).selectOption('10');
@@ -186,21 +193,23 @@ try {
   await page.getByRole('link', { name: 'Go to next page', exact: true }).click();
   await page.getByText('Page 2 of 2', { exact: true }).waitFor();
   assert.equal(await page.getByRole('link', { name: 'View match', exact: true }).count(),1);
-  await page.getByRole('combobox', { name: 'Year', exact: true }).selectOption('2024');
-  await page.getByText('Page 1 of 1', { exact: true }).waitFor();
-  assert.equal(await page.getByRole('link', { name: 'View match', exact: true }).count(),0);
+  await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption('year:2026');
+  await page.getByRole('heading', { name: 'Matches · All periods · 2026', exact: true }).waitFor();
+  await page.getByText('Page 1 of 2', { exact: true }).waitFor();
+  assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('seasonId'), 'year:2026');
+  await page.reload();
+  await page.getByRole('heading', { name: 'Matches · All periods · 2026', exact: true }).waitFor();
+  assert.equal(await page.getByRole('combobox', { name: 'Season', exact: true }).inputValue(), 'year:2026');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-  await mkdir('artifacts/public-navigation', { recursive: true });
   await page.screenshot({ path: 'artifacts/public-navigation/matches-mobile.png', fullPage: true });
 
-  await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption('summer');
-  await page.getByRole('heading', { name: 'Matches · Summer 2024', exact: true }).waitFor();
-  assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('period'), 'summer');
-  await page.reload();
-  await page.getByRole('heading', { name: 'Matches · Summer 2024', exact: true }).waitFor();
-  assert.equal(await page.getByRole('combobox', { name: 'Season', exact: true }).inputValue(), 'summer');
-  await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption('all');
-  await page.getByRole('heading', { name: 'Matches · 2024', exact: true }).waitFor();
+  await page.goto(`${baseUrl}/#/groups/G-1?season=2026&period=all&view=matches`);
+  await page.getByRole('heading', { name: 'Matches · All periods · 2026', exact: true }).waitFor();
+  await page.goto(`${baseUrl}/#/groups/G-1?season=2025&period=fall&view=matches`);
+  await page.getByRole('heading', { name: 'Matches · Fall 2025', exact: true }).waitFor();
+  await page.goto(`${baseUrl}/#/groups/G-1?season=2024&period=winter&view=matches`);
+  await page.getByRole('heading', { name: 'Matches · Fall 2026', exact: true }).waitFor();
+  assert.equal(await page.getByRole('option', { name: 'Winter 2024' }).count(), 0);
 
   await page.getByRole('link',{name:'Privacy policy',exact:true}).click();
   await page.getByRole('heading',{name:'Privacy Policy',exact:true}).waitFor();

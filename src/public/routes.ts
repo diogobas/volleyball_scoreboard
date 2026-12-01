@@ -3,11 +3,14 @@ const playerReference = /^P-[1-9][0-9]{0,18}$/i;
 const communityReference = /^C-[1-9][0-9]{0,18}$/i;
 const groupReference = /^G-[1-9][0-9]{0,18}$/i;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const seasonReference =
+  /^(?:year:[1-9][0-9]{0,3}|legacy:[1-9][0-9]{0,3}:(?:winter|spring|summer|fall))$/;
 
 export const publicGroupHref = (
   groupId: string,
   {
     season = null,
+    seasonId = null,
     page = 1,
     matchId = null,
     view = matchId ? 'matches' : 'overview',
@@ -16,8 +19,11 @@ export const publicGroupHref = (
   }: GroupHrefOptions = {},
 ) => {
   const params = new URLSearchParams();
-  if (period) params.set('period', period);
-  if (season !== null) params.set('season', String(season));
+  if (seasonId) params.set('seasonId', seasonId);
+  else {
+    if (period) params.set('period', period);
+    if (season !== null) params.set('season', String(season));
+  }
   if (page > 1) params.set('page', String(page));
   if (pageSize !== 5) params.set('size', String(pageSize));
   if (view !== 'overview') params.set('view', view);
@@ -65,6 +71,7 @@ export const readRoute = (hash = '', defaultView = 'app'): AppRoute => {
     return { kind: 'missing' };
   const params = new URLSearchParams(query);
   const season = params.has('season') ? Number(params.get('season')) : null;
+  const seasonId = params.get('seasonId');
   const period = params.get('period');
   if (period !== null && !['all', 'winter', 'spring', 'summer', 'fall'].includes(period))
     return { kind: 'missing' };
@@ -76,6 +83,7 @@ export const readRoute = (hash = '', defaultView = 'app'): AppRoute => {
   if (![5, 10, 25].includes(pageSize)) return { kind: 'missing' };
   const page = params.has('page') ? Number(params.get('page')) : 1;
   if (
+    (seasonId !== null && !uuid.test(seasonId) && !seasonReference.test(seasonId)) ||
     (season !== null && (!Number.isInteger(season) || season < 1 || season > 9999)) ||
     !Number.isInteger(page) ||
     page < 1 ||
@@ -85,6 +93,7 @@ export const readRoute = (hash = '', defaultView = 'app'): AppRoute => {
   const common = {
     groupId: groupReference.test(parts[1]) ? parts[1].toUpperCase() : parts[1].toLowerCase(),
     season,
+    ...(seasonId ? { seasonId: seasonId.toLowerCase() } : {}),
     page,
     view,
     pageSize,
@@ -100,3 +109,11 @@ export const readRoute = (hash = '', defaultView = 'app'): AppRoute => {
   if (parts[2] === 'matches') return { ...common, kind: 'match', matchId: parts[3].toLowerCase() };
   return { ...common, kind: 'group', matchId: null };
 };
+
+export const requestedSeasonId = (season: number | null, period?: string, seasonId?: string) =>
+  seasonId ??
+  (period && period !== 'all'
+    ? `legacy:${season ?? 'current'}:${period}`
+    : season === null
+      ? null
+      : `year:${season}`);

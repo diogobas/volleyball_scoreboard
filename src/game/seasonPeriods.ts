@@ -1,4 +1,4 @@
-export const seasonPeriods = [
+const seasonPeriods = [
   { id: 'winter', label: 'Winter (Dec–Feb)' },
   { id: 'spring', label: 'Spring (Mar–May)' },
   { id: 'summer', label: 'Summer (Jun–Aug)' },

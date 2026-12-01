@@ -15,7 +15,6 @@ import {
   Typography,
 } from '@mui/material';
 import { percentage } from '../../../game/playerRates';
-import { currentPeriod, periodTitle } from '../../../game/seasonPeriods';
 import { publicGroupHref, publicPlayerHref } from '../../../public/routes';
 import type { GroupHrefOptions, GroupRoute } from '../../../public/routeTypes';
 import type * as Models from '../../../remote/models';
@@ -26,7 +25,7 @@ import { SectionNavigation } from '../../molecules/SectionNavigation';
 import type { AsyncAction } from '../../types';
 import { MatchCard } from '../MatchCard';
 export type GroupSeasonProps = {
-  data: Models.PublicGroupSummary;
+  data: Models.SeasonGroupSummary;
   route: GroupRoute;
   loading: boolean;
   refresh: AsyncAction;
@@ -48,10 +47,10 @@ export const GroupSeason = ({
     else window.location.hash = href.slice(1);
   };
   const view = route.view ?? 'overview';
-  const period = data.period ?? route.period ?? currentPeriod();
-  const title = periodTitle(data.season, period);
+  const seasonId = data.catalog.selection?.id ?? null;
+  const title = data.catalog.selection?.name;
   const groupHref = (groupId: string, options: GroupHrefOptions) =>
-    publicGroupHref(groupId, { period, ...options });
+    publicGroupHref(groupId, { seasonId, ...options });
   return (
     <Box
       onClick={
@@ -76,33 +75,20 @@ export const GroupSeason = ({
           : undefined
       }
     >
-      <Stack
-        direction="row"
-        spacing={2}
-        sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 2 }}
-      >
-        <SeasonFilters
-          years={data.seasons}
-          year={data.season}
-          period={period}
-          onYearChange={(season) =>
-            navigate(groupHref(route.groupId, { season, view, pageSize: route.pageSize }))
-          }
-          onPeriodChange={(next) =>
-            navigate(
-              groupHref(route.groupId, {
-                season: data.season,
-                period: next,
-                view,
-                pageSize: route.pageSize,
-              }),
-            )
-          }
-        />
-        <Button disabled={loading} onClick={refresh}>
-          Refresh results
-        </Button>
-      </Stack>
+      {!hideNavigation && (
+        <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 2 }}>
+          <SeasonFilters
+            catalog={data.catalog}
+            disabled={loading}
+            onChange={(seasonId) =>
+              navigate(groupHref(route.groupId, { seasonId, view, pageSize: route.pageSize }))
+            }
+          />
+          <Button disabled={loading} onClick={refresh}>
+            Refresh results
+          </Button>
+        </Stack>
+      )}
       {!hideNavigation && (
         <SectionNavigation
           idPrefix="group"
@@ -111,7 +97,7 @@ export const GroupSeason = ({
           sections={['overview', 'players', 'matches'].map((id) => ({
             id,
             label: id[0].toUpperCase() + id.slice(1),
-            href: groupHref(route.groupId, { ...route, view: id }),
+            href: groupHref(route.groupId, { pageSize: route.pageSize, view: id }),
           }))}
         />
       )}
@@ -123,7 +109,7 @@ export const GroupSeason = ({
         {view === 'overview' && (
           <>
             <Typography component="h2" variant="h5" sx={{ mb: 2 }}>
-              Season overview · {title}
+              Season overview{title && ` · ${title}`}
             </Typography>
             <Box
               sx={{
@@ -147,7 +133,6 @@ export const GroupSeason = ({
                   href={
                     section
                       ? groupHref(route.groupId, {
-                          season: route.season,
                           page: route.page,
                           pageSize: route.pageSize,
                           view: section,
@@ -179,15 +164,23 @@ export const GroupSeason = ({
                 </Paper>
               ))}
             </Box>
-            <Typography variant="body2" color="text.secondary">
-              Choose Players for individual statistics or Matches to browse published results.
-            </Typography>
+            {data.match_count > 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                Choose Players for individual statistics or Matches to browse published results.
+              </Typography>
+            ) : (
+              <Alert severity="info">
+                {title
+                  ? 'No confirmed matches in this season.'
+                  : 'No confirmed matches in this group yet.'}
+              </Alert>
+            )}
           </>
         )}
         {view === 'players' && (
           <>
             <Typography component="h2" variant="h5" sx={{ mb: 2 }}>
-              Player statistics · {title}
+              Player statistics{title && ` · ${title}`}
             </Typography>
             {data.unattributed_matches > 0 && (
               <Alert severity="info" sx={{ mb: 2 }}>
@@ -198,7 +191,7 @@ export const GroupSeason = ({
             <TableContainer component={Paper} variant="outlined">
               <Table
                 size="small"
-                aria-label={`Player statistics for season ${title}`}
+                aria-label={title ? `Player statistics for season ${title}` : 'Player statistics'}
                 sx={{ minWidth: 640 }}
               >
                 <TableHead>
@@ -221,8 +214,7 @@ export const GroupSeason = ({
                       >
                         <Link
                           href={publicPlayerHref(route.groupId, player.display_id ?? player.id, {
-                            season: data.season,
-                            period,
+                            seasonId,
                             pageSize: route.pageSize,
                           })}
                         >
@@ -298,7 +290,7 @@ export const GroupSeason = ({
         {view === 'matches' && (
           <>
             <Typography component="h2" variant="h5" sx={{ mb: 2 }}>
-              Matches · {title}
+              Matches{title && ` · ${title}`}
             </Typography>
             {data.matches.length === 0 && (
               <Alert
@@ -308,7 +300,6 @@ export const GroupSeason = ({
                     <Button
                       component="a"
                       href={groupHref(route.groupId, {
-                        season: data.season,
                         pageSize: data.page_size,
                         view: 'matches',
                       })}
@@ -331,7 +322,6 @@ export const GroupSeason = ({
               label="Matches"
               getPageHref={(page) =>
                 groupHref(route.groupId, {
-                  season: data.season,
                   page,
                   pageSize: data.page_size,
                   view: 'matches',
@@ -340,7 +330,6 @@ export const GroupSeason = ({
               onPageChange={(page) =>
                 navigate(
                   groupHref(route.groupId, {
-                    season: data.season,
                     page,
                     pageSize: data.page_size,
                     view: 'matches',
@@ -348,9 +337,7 @@ export const GroupSeason = ({
                 )
               }
               onPageSizeChange={(pageSize) =>
-                navigate(
-                  groupHref(route.groupId, { season: data.season, pageSize, view: 'matches' }),
-                )
+                navigate(groupHref(route.groupId, { pageSize, view: 'matches' }))
               }
             />
             <Stack spacing={2}>
@@ -365,7 +352,6 @@ export const GroupSeason = ({
                     <Button
                       component="a"
                       href={groupHref(route.groupId, {
-                        season: data.season,
                         page: data.page,
                         pageSize: data.page_size,
                         matchId: match.id,

@@ -38,7 +38,7 @@ try {
       else if (name === 'public_community') {
         assert.equal(args.p_community_ref, 'C-1'); json = { community, groups };
       }
-      else if (name === 'public_group_period_summary') json = { group: groups.find(g => g.id === args.p_group_id), season: args.p_season ?? 2026, period: args.p_period, page: args.p_page, page_size: 25, seasons: [2026], players: [], matches: [], match_count: 0, participant_count: 0, point_count: 0 };
+      else if (name === 'public_group_season_summary') json = { group: groups.find(g => g.id === args.p_group_id), catalog: { selection: null, options: [] }, page: args.p_page, page_size: 25, players: [], matches: [], match_count: 0, participant_count: 0, point_count: 0 };
       else if (name === 'create_community_group') {
         assert.equal(role, 'owner'); assert.equal(args.p_community_id, community.id);
         json = { id: '77777777-7777-4777-8777-777777777777', display_id: 'G-3', name: args.p_name, community_id: community.id, community, time_zone: 'America/Toronto' };

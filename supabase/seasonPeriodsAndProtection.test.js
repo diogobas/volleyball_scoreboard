@@ -90,4 +90,68 @@ test('season periods filter complete statistics and finalized results cannot be 
     await rpc('delete_game_day', [group.id, empty.day.id, empty.day.version, 'Empty day']);
     assert.equal((await rpc('list_game_days', [group.id])).length, dayCount);
   });
+  await t.test('managed seasons preserve dated history and use the same scope across public and admin reads', async () => {
+    const results = (id = null, page = 1) =>
+      rpc('public_group_season_summary', [group.id, id, page], null, 'anon');
+    const profile = id =>
+      rpc('public_player_season_profile', [group.id, players[0].id, id, 1, 5], null, 'anon');
+    const register = played_on =>
+      rpc('save_historical_match', [group.id, { ...bodies[0], id: randomUUID(), played_on }, null, 'Register result', randomUUID()]);
+    const showAdmin = id => rpc('public_group_season_summary', [group.id, id, 1, true]);
+    const create = (name, date, expected = null) => rpc('start_group_season', [group.id, name, date, expected]);
+    const preview = date => rpc('preview_group_season', [group.id, date]);
+
+    const before = await results('year:2026');
+    assert.equal(before.catalog.selection.kind, 'annual');
+    assert.equal((await results()).catalog.selection.id, 'legacy:2026:winter');
+    assert.ok(before.catalog.options.every(season => season.latest_match));
+    assert.equal((await results('legacy:2026:winter')).match_count, 3);
+    await assert.rejects(rpc('public_group_season_summary', [group.id, null, 1, true], null, 'anon'), /Only group administrators/);
+    await assert.rejects(rpc('preview_group_season', [group.id, '2026-11-30'], outsider), /Only group administrators/);
+    await assert.rejects(rpc('start_group_season', [group.id, 'Unauthorized', '2026-11-30'], null, 'anon'), /permission denied/);
+
+    const impact = await preview('2026-11-30');
+    assert.equal(impact.match_count, 2);
+    await register('2026-12-03');
+    await assert.rejects(create('Club season', '2026-11-30', impact.match_count), /Review the preview again/);
+    const first = await create('Club season', '2026-11-30', (await preview('2026-11-30')).match_count);
+    await assert.rejects(create('Same date', '2026-11-30', 3), /after the last season start/);
+    await assert.rejects(create('Older date', '2026-11-29', 3), /after the last season start/);
+    assert.equal((await results()).catalog.selection.id, first.id);
+    assert.equal((await results('legacy:2026:winter')).match_count, 2);
+    assert.equal((await results('legacy:2026:spring')).match_count, 2);
+    assert.equal((await results('legacy:2024:winter')).catalog.selection.id, first.id);
+    const yearly = await results('year:2026', 2);
+    assert.equal(yearly.match_count, before.match_count + 1);
+    assert.equal(yearly.point_count, before.point_count + 45);
+    assert.equal(yearly.matches.length, 0);
+
+    const next = await create('Next season', '2027-01-01', (await preview('2027-01-01')).match_count);
+    assert.equal((await showAdmin(next.id)).match_count, 0);
+    assert.equal((await showAdmin(next.id)).catalog.selection.id, next.id);
+    assert.equal((await showAdmin(null)).catalog.selection.id, first.id);
+    assert.equal((await results(next.id)).catalog.selection.id, first.id);
+    assert.ok(!(await results()).catalog.options.some(item => item.id === next.id));
+    const lateResult = await register('2026-11-29');
+    const inNext = await register('2027-01-01');
+    const midnight = randomUUID();
+    await q("insert into public.matches(id,group_id,started_at,closed_at,sets_a,sets_b,snapshot,published) values($1,$2,'2027-01-01T02:00:00Z','2027-01-01T03:00:00Z',1,0,'{}',true)", [midnight, group.id]);
+    const active = await results(first.id);
+    assert.equal(active.match_count, 4);
+    assert.ok(active.matches.some(match => match.id === midnight && match.played_date === '2026-12-31'));
+    assert.ok(!active.matches.some(match => match.id === lateResult.id));
+    assert.equal((await results('legacy:2026:fall')).match_count, 3);
+    assert.equal((await results(next.id)).matches[0].id, inNext.id);
+    assert.equal((await results('year:2027')).match_count, 1);
+    assert.equal((await profile(first.id)).statistics.points, 3);
+    assert.equal((await profile(first.id)).match_count, 3);
+    const list = await rpc('list_group_season_matches', [group.id, first.id, 'Person 0', 1, 5]);
+    assert.equal(list.total, 3);
+    assert.equal(list.catalog.selection.id, first.id);
+    await assert.rejects(rpc('list_group_season_matches', [group.id, first.id], outsider), /Only group administrators/);
+    const otherGroup = await rpc('create_group', ['Empty group', 'UTC'], outsider);
+    const empty = await rpc('public_group_season_summary', [otherGroup.id, first.id, 1], null, 'anon');
+    assert.deepEqual(empty.catalog, { selection: null, options: [] });
+    assert.equal(empty.match_count, 0);
+  });
 });

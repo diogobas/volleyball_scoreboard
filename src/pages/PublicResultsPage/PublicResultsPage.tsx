@@ -9,7 +9,7 @@ import { publicCommunityHref, publicGroupHref } from '../../public/routes';
 import type { PublicRoute } from '../../public/routeTypes';
 
 export const PublicResultsPage = ({ route }: { route: PublicRoute }) => {
-  const { data, error, loading, period, refresh } = usePublicResults(route);
+  const { data, error, loading, refresh } = usePublicResults(route);
   const community =
     data && 'community' in data
       ? data.community
@@ -72,8 +72,9 @@ export const PublicResultsPage = ({ route }: { route: PublicRoute }) => {
             <Button
               component="a"
               href={publicGroupHref(route.groupId, {
-                period,
+                period: route.period,
                 season: route.season,
+                seasonId: route.seasonId,
                 page: route.page,
                 pageSize: route.pageSize,
                 view: 'matches',
@@ -88,7 +89,8 @@ export const PublicResultsPage = ({ route }: { route: PublicRoute }) => {
               component="a"
               href={publicGroupHref(route.groupId, {
                 season: route.season,
-                period,
+                period: route.period,
+                seasonId: data && 'catalog' in data ? data.catalog.selection?.id : route.seasonId,
                 view: 'players',
               })}
               sx={{ mb: 2 }}

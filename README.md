@@ -472,6 +472,20 @@ Para o próximo teste móvel, a versão nativa é **1.2.0 (5)**. O [roteiro do G
 A [política de privacidade](https://volleyball-scoreboard-results.pages.dev/privacy.html) descreve os dados do app e do site e usa `diogovvb@gmail.com` como contato público autorizado. O Android **1.2.0 (6)** inclui a página no pacote e um link no app; use o novo AAB para atualizar o teste interno. O iOS distribuído continua em 1.2.0 (5).
 
 
+### Temporadas por grupo
+
+Antes de publicar a interface de temporadas, aplique no Supabase as migrações
+[20261201000100_group_seasons.sql](supabase/migrations/20261201000100_group_seasons.sql) e
+[20261201000200_group_season_queries.sql](supabase/migrations/20261201000200_group_season_queries.sql),
+nessa ordem. Elas mantêm disponíveis as RPCs anteriores para os clientes já publicados.
+
+No admin, **Start season** registra nome e data de início no fuso do grupo. Datas retroativas
+exigem confirmar a prévia de partidas afetadas. Os recortes anteriores ao primeiro início mantêm
+o calendário histórico. **All periods** reúne o ano civil, inclusive partidas de temporadas que
+atravessam a virada. O admin e o público abrem na temporada mais recente com partidas publicadas.
+Temporadas criadas sem partidas podem ser selecionadas no admin e entram no público quando houver
+um primeiro resultado publicado.
+
 ### Temporadas por período e proteção dos resultados
 
 Aplique [20261109000100_season_periods_and_finalized_match_protection.sql](supabase/migrations/20261109000100_season_periods_and_finalized_match_protection.sql) antes de publicar esta interface. A migração acrescenta `public_group_period_summary` e `list_group_period_matches`, preservando as consultas anuais anteriores, e bloqueia exclusões pelas RPCs atuais e antigas, inclusive dias com resultados finalizados.

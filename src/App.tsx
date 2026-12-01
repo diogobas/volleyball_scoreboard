@@ -13,6 +13,7 @@ const publicRouteKey = (route: PublicRoute) =>
     'matchId' in route ? (route.matchId ?? '') : '',
     'playerId' in route ? route.playerId : '',
     'season' in route ? (route.season ?? '') : '',
+    'seasonId' in route ? (route.seasonId ?? '') : '',
     'page' in route ? route.page : '',
     'pageSize' in route ? route.pageSize : '',
   ].join(':');

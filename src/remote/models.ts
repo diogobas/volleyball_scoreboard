@@ -250,6 +250,26 @@ export interface MatchList {
   page_size: number;
   period?: string;
 }
+interface SeasonOption {
+  id: string;
+  name: string;
+  kind: 'custom' | 'legacy' | 'annual';
+  latest_match: string | null;
+  sort_date: string;
+}
+export interface SeasonCatalog {
+  selection: SeasonOption | null;
+  options: SeasonOption[];
+}
+export type SeasonGroupSummary = Omit<PublicGroupSummary, 'season' | 'seasons' | 'period'> & {
+  catalog: SeasonCatalog;
+};
+export type SeasonPlayerProfile = Omit<PublicPlayerProfile, 'season' | 'seasons' | 'period'> & {
+  catalog: SeasonCatalog;
+};
+export type SeasonMatchList = Omit<MatchList, 'seasons' | 'period'> & {
+  catalog: SeasonCatalog;
+};
 interface Revision {
   id: string;
   version: number;
