@@ -12,16 +12,17 @@ Use arrow functions em componentes, hooks, regras e callbacks. Use `import type`
 
 A organização segue a separação por responsabilidade adotada no Catalyst:
 
-- `pages`: telas completas. `ScoreboardPage` coordena a sessão do placar; `PublicResultsPage` coordena resultados públicos; `AdministrationPage` coordena autenticação e o workspace.
+- `scoreboard` reúne o ponto de entrada do app de quadra. `ScoreboardApp` coordena a sessão e a interface do placar.
+- `pages` reúne as telas do site. `PublicResultsPage` coordena resultados públicos e `AdministrationPage` coordena autenticação e o workspace.
 - `components/atoms`: elementos pequenos próprios da aplicação, como o link de privacidade.
 - `components/molecules`: combinações pequenas, como filtros, paginação, avisos e confirmações.
 - `components/organisms`: partes completas de uma tela, como quadra, cadastro, estatísticas e editor de correções. Painéis administrativos compõem páginas; não precisam se tornar páginas independentes.
 
-Cada componente tem uma pasta com o mesmo nome, implementação `.tsx` e `index.ts` com exportação nomeada. Defina as props junto à implementação e exporte o tipo quando outros módulos precisarem dele. Prefira nomes ligados à responsabilidade e props explícitas, sem passar serviços inteiros quando bastam dados/callbacks.
+Em `components`, cada componente tem uma pasta com o mesmo nome, implementação `.tsx` e `index.ts` com exportação nomeada. Defina as props junto à implementação e exporte o tipo quando outros módulos precisarem dele. Prefira nomes ligados à responsabilidade e props explícitas, sem passar serviços inteiros quando bastam dados/callbacks.
 
 Extraia componentes quando houver responsabilidade própria, reutilização ou complexidade que prejudique a leitura. Use MUI diretamente quando suficiente; não crie wrappers ou camadas apenas para cumprir a classificação. Mantenha aparência, acessibilidade, textos e comportamento existentes ao refatorar.
 
-`App.tsx` compõe navegação e páginas. Imports dinâmicos ficam em `routes/lazyPages.ts`, para carregar as páginas públicas/administrativas sob demanda. Os demais módulos usam imports convencionais. `remote/client.ts` cria os clientes Supabase somente quando suas funções de acesso são chamadas.
+`App.tsx` escolhe entre o app de quadra e as páginas do site conforme a rota. Imports dinâmicos ficam em `routes/lazyPages.ts`, para carregar as páginas públicas/administrativas sob demanda. Os demais módulos usam imports convencionais. `remote/client.ts` cria os clientes Supabase somente quando suas funções de acesso são chamadas.
 
 ## Hooks e estado
 

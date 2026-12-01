@@ -1,27 +1,27 @@
 import { Box } from '@mui/material';
 import type { SyntheticEvent } from 'react';
 import { useRef, useState } from 'react';
-import type { MatchConfirmation } from '../../components/molecules/MatchConfirmationDialog';
-import { MatchConfirmationDialog } from '../../components/molecules/MatchConfirmationDialog';
-import { MatchFooter } from '../../components/molecules/MatchFooter';
-import { MatchNotices } from '../../components/molecules/MatchNotices';
-import { MatchSessionStatus } from '../../components/molecules/MatchSessionStatus';
-import { MatchSetup } from '../../components/molecules/MatchSetup';
-import type { MatchView } from '../../components/molecules/MatchViewTabs';
-import { MatchViewTabs } from '../../components/molecules/MatchViewTabs';
-import { CloseMatchDialog } from '../../components/organisms/CloseMatchDialog';
-import { DayCodeDialog } from '../../components/organisms/DayCodeDialog';
-import { EditTeamsDialog } from '../../components/organisms/EditTeamsDialog';
-import { MatchActions } from '../../components/organisms/MatchActions';
-import { MatchHistory } from '../../components/organisms/MatchHistory';
-import { SavedMatchesDialog } from '../../components/organisms/SavedMatchesDialog';
-import { ScoreboardCourt } from '../../components/organisms/ScoreboardCourt';
-import { errorMessage } from '../../game/errors';
-import { TEAM_IDS } from '../../game/match';
-import type { DayContext, MatchState, TeamId } from '../../game/types';
-import { useMatchController } from '../../hooks/useMatchController';
-import { useMatchSession } from '../../hooks/useMatchSession';
-import { useSavedMatches } from '../../hooks/useSavedMatches';
+import type { MatchConfirmation } from '../components/molecules/MatchConfirmationDialog';
+import { MatchConfirmationDialog } from '../components/molecules/MatchConfirmationDialog';
+import { MatchFooter } from '../components/molecules/MatchFooter';
+import { MatchNotices } from '../components/molecules/MatchNotices';
+import { MatchSessionStatus } from '../components/molecules/MatchSessionStatus';
+import { MatchSetup } from '../components/molecules/MatchSetup';
+import type { MatchView } from '../components/molecules/MatchViewTabs';
+import { MatchViewTabs } from '../components/molecules/MatchViewTabs';
+import { CloseMatchDialog } from '../components/organisms/CloseMatchDialog';
+import { DayCodeDialog } from '../components/organisms/DayCodeDialog';
+import { EditTeamsDialog } from '../components/organisms/EditTeamsDialog';
+import { MatchActions } from '../components/organisms/MatchActions';
+import { MatchHistory } from '../components/organisms/MatchHistory';
+import { SavedMatchesDialog } from '../components/organisms/SavedMatchesDialog';
+import { ScoreboardCourt } from '../components/organisms/ScoreboardCourt';
+import { errorMessage } from '../game/errors';
+import { TEAM_IDS } from '../game/match';
+import type { DayContext, MatchState, TeamId } from '../game/types';
+import { useMatchController } from '../hooks/useMatchController';
+import { useMatchSession } from '../hooks/useMatchSession';
+import { useSavedMatches } from '../hooks/useSavedMatches';
 
 interface ScoreboardContentProps {
   database: IDBDatabase;
@@ -173,7 +173,7 @@ const ScoreboardContent = ({ database, initialState }: ScoreboardContentProps) =
   );
 };
 
-export const ScoreboardPage = () => {
+export const ScoreboardApp = () => {
   const { session, error, errorDetail, retry } = useMatchSession();
   if (error || !session)
     return <MatchSessionStatus error={error} errorDetail={errorDetail} onRetry={retry} />;

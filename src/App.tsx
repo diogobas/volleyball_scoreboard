@@ -1,9 +1,9 @@
 import { Typography } from '@mui/material';
 import { Suspense } from 'react';
 import { useHashRoute } from './hooks/useHashRoute';
-import { ScoreboardPage } from './pages/ScoreboardPage';
 import type { PublicRoute } from './public/routeTypes';
 import { AdministrationPage, PublicResultsPage } from './routes/lazyPages';
+import { ScoreboardApp } from './scoreboard';
 
 const publicRouteKey = (route: PublicRoute) =>
   [
@@ -25,7 +25,7 @@ const App = () => {
         <AdministrationPage />
       </Suspense>
     );
-  if (route.kind === 'app') return <ScoreboardPage />;
+  if (route.kind === 'app') return <ScoreboardApp />;
   return (
     <Suspense
       fallback={
