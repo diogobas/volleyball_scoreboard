@@ -174,7 +174,8 @@ const ScoreboardContent = ({ database, initialState }: ScoreboardContentProps) =
 };
 
 export const ScoreboardPage = () => {
-  const { session, error, retry } = useMatchSession();
-  if (error || !session) return <MatchSessionStatus error={error} onRetry={retry} />;
+  const { session, error, errorDetail, retry } = useMatchSession();
+  if (error || !session)
+    return <MatchSessionStatus error={error} errorDetail={errorDetail} onRetry={retry} />;
   return <ScoreboardContent database={session.database} initialState={session.state} />;
 };

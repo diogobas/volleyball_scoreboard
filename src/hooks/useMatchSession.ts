@@ -19,6 +19,7 @@ const services: MatchSessionServices = {
 export const useMatchSession = (dependencies: MatchSessionServices = services) => {
   const [session, setSession] = useState<{ database: IDBDatabase; state: MatchState } | null>(null);
   const [error, setError] = useState(false);
+  const [errorDetail, setErrorDetail] = useState('');
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -27,9 +28,13 @@ export const useMatchSession = (dependencies: MatchSessionServices = services) =
     let initialized = false;
 
     const initialize = async () => {
+      let stage = 'Open local database';
       try {
         database = await dependencies.open();
-        const state = enableCourtMode(await dependencies.load(database));
+        stage = 'Read saved match';
+        const loaded = await dependencies.load(database);
+        stage = 'Initialize scoreboard';
+        const state = enableCourtMode(loaded);
         if (cancelled) {
           await dependencies.close(database);
           return;
@@ -42,9 +47,18 @@ export const useMatchSession = (dependencies: MatchSessionServices = services) =
         } catch {
           /* optional API */
         }
-      } catch {
+      } catch (reason) {
         database?.close();
-        if (!cancelled) setError(true);
+        if (cancelled) return;
+        if (import.meta.env?.MODE === 'android6') {
+          const name =
+            reason instanceof Error || reason instanceof DOMException
+              ? reason.name
+              : 'Unknown error';
+          const engine = navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0] ?? 'Unknown WebView';
+          setErrorDetail(`${stage} · ${name} · ${engine}`);
+        }
+        setError(true);
       }
     };
 
@@ -62,5 +76,5 @@ export const useMatchSession = (dependencies: MatchSessionServices = services) =
     setAttempt((value) => value + 1);
   };
 
-  return { session, error, retry };
+  return { session, error, errorDetail, retry };
 };

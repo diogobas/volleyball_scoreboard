@@ -1,7 +1,9 @@
 apply plugin: 'com.android.application'
 
 def uploadSigning = new Properties()
-def uploadSigningFile = rootProject.file('keystore.properties')
+def uploadSigningFile = rootProject.file(
+    providers.gradleProperty('androidUploadSigningFile').getOrElse('keystore.properties')
+)
 if (uploadSigningFile.exists()) {
     uploadSigningFile.withInputStream { uploadSigning.load(it) }
 } else if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }) {
@@ -27,7 +29,7 @@ android {
     signingConfigs {
         if (uploadSigningFile.exists()) {
             upload {
-                storeFile rootProject.file(uploadSigning['storeFile'])
+                storeFile uploadSigningFile.parentFile.toPath().resolve(uploadSigning['storeFile']).toFile()
                 storePassword uploadSigning['storePassword']
                 keyAlias uploadSigning['keyAlias']
                 keyPassword uploadSigning['keyPassword']

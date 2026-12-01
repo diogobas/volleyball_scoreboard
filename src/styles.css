@@ -79,12 +79,22 @@ input {
   container-type: inline-size;
 }
 .score-panel .score {
+  --score-size: 24vw;
   margin: 0;
   font:
-    900 clamp(96px, calc(var(--court-height) / 3 - 44px), 320px)/1 'Barlow Condensed',
+    900 var(--score-size)/1 'Barlow Condensed',
     sans-serif;
-  font-size: min(clamp(96px, calc(var(--court-height) / 3 - 44px), 320px), 95cqw);
   font-variant-numeric: tabular-nums;
+}
+@supports (font-size: clamp(1px, 1vh, 2px)) {
+  .score-panel .score {
+    --score-size: clamp(96px, calc(var(--court-height) / 3 - 44px), 320px);
+  }
+}
+@supports (font-size: min(1px, 1cqw)) {
+  .score-panel .score {
+    font-size: min(var(--score-size), 95cqw);
+  }
 }
 .game-panel:not([hidden]) {
   display: grid;
@@ -381,8 +391,12 @@ input {
     border-radius: 0 12px 12px 0;
   }
   .score-panel .score {
-    font-size: clamp(128px, 60dvh, 360px);
-    font-size: min(clamp(128px, 60dvh, 360px), 95cqw);
+    --score-size: calc((100vw - var(--roster-width) - var(--roster-width) - 32px) * 0.35);
+  }
+  @supports (font-size: clamp(1px, 1vh, 2px)) {
+    .score-panel .score {
+      --score-size: clamp(128px, 60dvh, 360px);
+    }
   }
   .roster {
     grid-row: 2;
