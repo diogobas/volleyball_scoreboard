@@ -1,10 +1,22 @@
 import { matchResult } from '../src/game/matchResult';
-import { currentPeriod, periodTitle } from '../src/game/seasonPeriods';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright-core');
 const baseUrl = process.env.BASE_URL ?? 'http://127.0.0.1:5173';
 const group = { id: '11111111-1111-4111-8111-111111111111', name: 'Public navigation test', display_id: 'G-1', time_zone: 'America/Toronto' };
+const defaultSeason = 'legacy:2026:fall';
+const seasonOptions = [
+  { id: defaultSeason, name: 'Fall 2026', kind: 'legacy' },
+  { id: 'legacy:2025:fall', name: 'Fall 2025', kind: 'legacy' },
+  { id: 'legacy:2025:summer', name: 'Summer 2025', kind: 'legacy' },
+  { id: 'year:2026', name: 'All periods · 2026', kind: 'annual' },
+];
+const newSeasonId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const futureSeasonId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const seasonDetails = new Map();
+let editPreviews = 0;
+const catalog = id => ({ selection: seasonOptions.find(item => item.id === id) ?? seasonOptions[0], options: seasonOptions });
+
 const allMatches = Array.from({ length: 26 }, (_, i) => ({
   id: `22222222-2222-4222-8222-${String(i).padStart(12,'0')}`,
   started_at: '2025-11-07T23:00:00Z', closed_at: '2025-11-08T01:00:00Z',
@@ -36,9 +48,9 @@ try {
     else if (name === 'list_my_communities') json = [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', display_id: 'C-1', name: 'Montreal Volleyball Community', region: 'Montreal' }];
     else if (name === 'list_my_groups') json = [group];
     else if (name === 'public_group_info') json = group;
-    else if (name === 'public_player_profile') {
+    else if (name === 'public_player_season_profile') {
       const player = registryPlayers.find(player => player.id === args.p_player_ref || player.display_id === args.p_player_ref);
-      json = { group, player, season: args.p_season ?? 2026, period: args.p_period, seasons: [2026,2025], page: args.p_page, page_size: args.p_page_size, match_count: 0, matches: [], statistics: { points: 0, matches: 0, wins: 0, days: 0, attendance_day_count: 0 } };
+      json = { group, player, catalog: catalog(args.p_season_id), page: args.p_page, page_size: args.p_page_size, match_count: 0, matches: [], statistics: { points: 0, matches: 0, wins: 0, days: 0, attendance_day_count: 0 } };
     }
     else if (name === 'list_group_admins') json = [{ user_id: user.id, email: user.email }];
     else if (name === 'get_group_registry') json = { group, players: registryPlayers, deleted_player_ids: [] };
@@ -86,10 +98,10 @@ try {
       json = { ...allMatches.find(m=>m.id===args.p_match_id), group, group_id: group.id, version, players: payload.players.map(p=>({id:p.player_id,name:p.name,team:p.team,points:p.points})), errors_a:payload.errors_a, errors_b:payload.errors_b,
         sets:payload.sets.map((set,index)=>({...set,number:index+1,training:allMatches.find(match=>match.id===args.p_match_id).decided_at != null && index >= allMatches.find(match=>match.id===args.p_match_id).decided_at,statistics_available:false,players:[],team_a_name:payload.team_a_name,team_b_name:payload.team_b_name,errors_a:0,errors_b:0})) };
     }
-    else if (name === 'list_group_period_matches') {
-      const filtered = args.p_day_id ? (args.p_day_id === 'day-5' ? [allMatches[0]] : []) : allMatches.filter(match => !args.p_query || `${match.team_a_name} ${match.team_b_name} Alex`.toLowerCase().includes(args.p_query.toLowerCase()));
+    else if (['list_group_period_matches', 'list_group_season_matches'].includes(name)) {
+      const filtered = args.p_season_id === futureSeasonId ? [] : args.p_season_id === newSeasonId ? allMatches.slice(0, 2) : args.p_day_id ? (args.p_day_id === 'day-5' ? [allMatches[0]] : []) : allMatches.filter(match => !args.p_query || `${match.team_a_name} ${match.team_b_name} Alex`.toLowerCase().includes(args.p_query.toLowerCase()));
       const pageNumber = Math.max(1, Math.min(args.p_page, Math.ceil(filtered.length / args.p_page_size)));
-      json = { group, period: args.p_period, total: filtered.length, page: pageNumber, page_size: args.p_page_size, seasons: [2026,2025], matches: filtered.slice((pageNumber-1)*args.p_page_size,pageNumber*args.p_page_size) };
+      json = { group, catalog: catalog(args.p_season_id), period: args.p_period, total: filtered.length, page: pageNumber, page_size: args.p_page_size, seasons: [2026,2025], matches: filtered.slice((pageNumber-1)*args.p_page_size,pageNumber*args.p_page_size) };
     }
     else if (name === 'get_match_for_edit') {
       const record = allMatches.find(match => match.id === args.p_match_id);
@@ -102,7 +114,39 @@ try {
       json = { status: 'corrected', group_id: group.id, match_id: record.id, revision_id: args.p_revision_id, version: record.version, current_version: record.version };
     }
     else if (name === 'delete_final_match') throw new Error('Finalized match deletion must never be requested');
-    else if (name === 'public_group_period_summary') json = { group, period: args.p_period, season: args.p_season ?? 2026, page: args.p_page, page_size: 25, seasons: [2026, 2025], match_count: allMatches.length, participant_count: 1, attendance_day_count: 3, point_count: 20, fallback_dates: 0, players, matches: allMatches.slice((args.p_page-1)*25, args.p_page*25) };
+    else if (name === 'preview_group_season') {
+      const retroactive = args.p_starts_on === '2026-11-01';
+      json = { retroactive, match_count: retroactive ? 2 : 0 };
+    }
+    else if (name === 'start_group_season') {
+      const retroactive = args.p_starts_on === '2026-11-01';
+      assert.equal(args.p_expected_match_count, retroactive ? 2 : null);
+      const id = retroactive ? newSeasonId : futureSeasonId;
+      seasonOptions.push({ id, name: args.p_name, kind: 'custom' });
+      seasonDetails.set(id, { id, name: args.p_name, starts_on: args.p_starts_on, ends_on: args.p_ends_on, version: 1 });
+      json = { id };
+    }
+    else if (name === 'get_group_season') json = seasonDetails.get(args.p_season_id);
+    else if (name === 'preview_group_season_edit') {
+      const season = seasonDetails.get(args.p_season_id);
+      assert.equal(args.p_expected_version, season.version);
+      assert.equal(args.p_ends_on, '2026-12-01');
+      editPreviews++;
+      json = { match_count: 2 };
+    }
+    else if (name === 'update_group_season') {
+      const season = seasonDetails.get(args.p_season_id);
+      assert.equal(args.p_expected_version, season.version);
+      const datesUnchanged = args.p_starts_on === season.starts_on && args.p_ends_on === season.ends_on;
+      assert.equal(args.p_expected_match_count, datesUnchanged ? null : 2);
+      Object.assign(season, { name: args.p_name, starts_on: args.p_starts_on, ends_on: args.p_ends_on, version: season.version + 1 });
+      seasonOptions.find(option => option.id === season.id).name = season.name;
+      json = { id: season.id };
+    }
+    else if (name === 'public_group_season_summary') {
+      const matches = args.p_season_id === futureSeasonId ? [] : args.p_season_id === newSeasonId ? allMatches.slice(0, 2) : allMatches;
+      json = { group, catalog: catalog(args.p_season_id), page: args.p_page, page_size: 25, match_count: matches.length, participant_count: 1, attendance_day_count: 3, point_count: 20, fallback_dates: 0, players, matches: matches.slice((args.p_page-1)*25, args.p_page*25) };
+    }
     else if (name === 'public_match_details') json = { group, group_id: group.id, id: args.p_match_id, team_a_name: allMatches.find(match=>match.id===args.p_match_id)?.team_a_name ?? 'Home', team_b_name: 'Away', version: allMatches.find(match=>match.id===args.p_match_id)?.version ?? 1, sets_a: 1, sets_b: 0, started_at: '2026-11-08T12:00:00Z', sets: [{ number: 1, team_a_name: 'Home', team_b_name: 'Away', score_a: 4, score_b: 2, errors_a: 1, errors_b: 0, players: [{ id: 'alex', name: 'Alex', team: 'A', position: 1, points: 3 }, { id: 'chris', name: 'Chris', team: 'B', position: 1, points: 2 }] }] };
     else throw new Error(`Unexpected external request: ${name}`);
     return route.fulfill({ headers, json });
@@ -135,11 +179,12 @@ try {
   const nav = page.getByRole('tablist', { name: 'Administration sections' });
   assert.notEqual(await nav.getAttribute('aria-orientation'), 'vertical');
   const tab = async name => { await nav.getByRole('tab', { name, exact: true }).click(); };
-  await page.getByRole('heading', { name: `Season overview · ${periodTitle(2026, currentPeriod())}` }).waitFor();
+  await page.getByRole('heading', { name: 'Season overview · Fall 2026' }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Add administrator' }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Open day' }).count(), 0);
   await page.getByRole('link', { name: 'View matches', exact: true }).click();
   await page.getByRole('heading', { name: 'Finalized matches' }).waitFor();
+  await page.getByText('Page 1 of 6', { exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'View match', exact: true }).count(), 5);
   await page.getByRole('button', { name: 'Go to next page', exact: true }).click();
   await page.getByText('Page 2 of 6', { exact: true }).waitFor();
@@ -203,21 +248,71 @@ try {
   await mkdir('artifacts/admin-navigation', { recursive: true });
   await page.screenshot({ path: 'artifacts/admin-navigation/players-mobile.png', fullPage: true });
   await page.getByRole('tablist', { name: 'Player sections' }).getByRole('tab', { name: 'Statistics', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Year', exact: true }).selectOption('2025');
-  await page.getByRole('table', { name: `Player statistics for season ${periodTitle(2025, currentPeriod())}` }).waitFor();
+  await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption('legacy:2025:fall');
+  await page.getByRole('table', { name: 'Player statistics for season Fall 2025' }).waitFor();
   await page.getByRole('cell',{name:'50%',exact:true}).waitFor();
   await page.getByRole('cell',{name:'2 / 3 · 66.7%',exact:true}).waitFor();
   const statsTable = page.getByRole('table');
   const regularColor = await statsTable.getByText('Regular', { exact: true }).evaluate(element => getComputedStyle(element.closest('.MuiChip-root')).backgroundColor);
   const subColor = await statsTable.getByText('Sub', { exact: true }).evaluate(element => getComputedStyle(element.closest('.MuiChip-root')).backgroundColor);
   assert.notEqual(regularColor, subColor);
-  await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption('summer');
+  await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption('legacy:2025:summer');
   await page.getByRole('table', { name: 'Player statistics for season Summer 2025' }).waitFor();
   await tab('Matches');
-  assert.equal(await page.getByRole('combobox', { name: 'Season', exact: true }).inputValue(), 'summer');
+  assert.equal(await page.getByRole('combobox', { name: 'Season', exact: true }).inputValue(), 'legacy:2025:summer');
   await tab('Players');
-  await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption(currentPeriod());
-  await page.getByRole('table', { name: `Player statistics for season ${periodTitle(2025, currentPeriod())}` }).waitFor();
+  await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption('legacy:2025:fall');
+  await page.getByRole('table', { name: 'Player statistics for season Fall 2025' }).waitFor();
+  await page.getByRole('button', { name: 'Start season', exact: true }).click();
+  const startSeason = page.getByRole('dialog', { name: 'Start season', exact: true });
+  await startSeason.getByRole('textbox', { name: 'Season name' }).fill('Club season');
+  await startSeason.getByLabel('Start date').fill('2026-11-01');
+  await startSeason.getByRole('button', { name: 'Start season', exact: true }).click();
+  await startSeason.getByText('2 published matches will move to this season.', { exact: true }).waitFor();
+  await startSeason.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.ok(!seasonOptions.some(item => item.id === newSeasonId));
+  await page.getByRole('button', { name: 'Start season', exact: true }).click();
+  await startSeason.getByRole('textbox', { name: 'Season name' }).fill('Club season');
+  await startSeason.getByLabel('Start date').fill('2026-11-01');
+  await startSeason.getByLabel('End date').fill('2026-11-30');
+  await startSeason.getByRole('button', { name: 'Start season', exact: true }).click();
+  await startSeason.getByRole('button', { name: 'Confirm start', exact: true }).click();
+  await page.getByRole('table', { name: 'Player statistics for season Club season' }).waitFor();
+  const editSeason = page.getByRole('dialog', { name: 'Edit season', exact: true });
+  const editButton = page.getByRole('button', { name: 'Edit season', exact: true });
+  await editButton.click();
+  await editSeason.waitFor();
+  await editSeason.getByRole('status').waitFor({ state: 'hidden' });
+  assert.equal(await editSeason.getByRole('textbox', { name: 'Season name' }).inputValue(), 'Club season');
+  assert.equal(await editSeason.getByLabel('Start date').inputValue(), '2026-11-01');
+  assert.equal(await editSeason.getByLabel('End date').inputValue(), '2026-11-30');
+  await editSeason.getByRole('textbox', { name: 'Season name' }).fill('Club season renamed');
+  await editSeason.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await page.getByRole('table', { name: 'Player statistics for season Club season renamed' }).waitFor();
+  assert.equal(editPreviews, 0);
+  await editButton.click();
+  await editSeason.getByLabel('Start date').fill('2026-11-02');
+  await editSeason.getByLabel('End date').fill('2026-12-01');
+  await editSeason.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await editSeason.getByText('2 published matches will change seasons.', { exact: true }).waitFor();
+  assert.equal(seasonDetails.get(newSeasonId).starts_on, '2026-11-01');
+  await editSeason.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+  await editSeason.waitFor({ state: 'hidden' });
+  assert.equal(seasonDetails.get(newSeasonId).starts_on, '2026-11-02');
+  assert.equal(seasonDetails.get(newSeasonId).ends_on, '2026-12-01');
+  assert.equal(await page.getByRole('combobox', { name: 'Season', exact: true }).inputValue(), newSeasonId);
+  await tab('Matches');
+  await page.getByRole('navigation', { name: 'Matches pages' }).getByText('Page 1 of 1', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'View match', exact: true }).count(), 2);
+  await page.getByRole('button', { name: 'Start season', exact: true }).click();
+  await startSeason.getByRole('textbox', { name: 'Season name' }).fill('Future season');
+  await startSeason.getByLabel('Start date').fill('2099-01-01');
+  await startSeason.getByRole('button', { name: 'Start season', exact: true }).click();
+  await startSeason.waitFor({ state: 'hidden' });
+  await page.getByText('No finalized matches in this season.', { exact: true }).waitFor();
+  await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption(defaultSeason);
+  await page.getByText('Page 1 of 6', { exact: true }).waitFor();
+  assert.equal(await editButton.count(), 0);
   await tab('Access');
   await page.getByRole('button', { name: 'Add administrator', exact: true }).waitFor();
   assert.equal(await page.getByRole('table').count(), 0);

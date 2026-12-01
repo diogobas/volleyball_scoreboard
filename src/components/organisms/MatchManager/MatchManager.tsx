@@ -2,12 +2,11 @@ import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useEffect, useState } from 'react';
 import { errorMessage } from '../../../game/errors';
-import { currentPeriod } from '../../../game/seasonPeriods';
 import { listGroupMatches } from '../../../remote/matchAdministration';
 import type * as Models from '../../../remote/models';
 import { publicMatchDetails } from '../../../remote/publicStats';
+import { listSeasonMatches } from '../../../remote/seasons';
 import { ListPagination } from '../../molecules/ListPagination';
-import { SeasonFilters } from '../../molecules/SeasonFilters';
 import type { AsyncAction } from '../../types';
 import { HistoricalMatchDialog } from '../HistoricalMatchDialog';
 import { MatchAdministration } from '../MatchAdministration';
@@ -19,10 +18,7 @@ export type MatchManagerProps = {
   dayId?: string | null;
   initialDate?: string;
   active?: boolean;
-  season?: number | null;
-  onSeasonChange?: (season: number | null) => void;
-  period?: string;
-  onPeriodChange?: (period: string) => void;
+  seasonId?: string | null;
   onChanged?: AsyncAction;
   refreshKey?: number;
 };
@@ -33,19 +29,14 @@ export const MatchManager = ({
   dayId = null,
   initialDate,
   active = true,
-  season = null,
-  onSeasonChange,
-  period = currentPeriod(),
-  onPeriodChange,
+  seasonId = null,
   onChanged,
   refreshKey,
 }: MatchManagerProps) => {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(5);
-  const [selectedPeriod, setSelectedPeriod] = useState(period);
-  const [selectedSeason, setSelectedSeason] = useState(season);
-  const [data, setData] = useState<Models.MatchList | null>(null);
+  const [data, setData] = useState<Models.MatchList | Models.SeasonMatchList | null>(null);
   const [matchId, setMatchId] = useState<string | null>(null);
   const [detail, setDetail] = useState<Models.PublicMatch | null>(null);
   const [loading, setLoading] = useState(false);
@@ -56,13 +47,8 @@ export const MatchManager = ({
   const [message, setMessage] = useState('');
   const refresh = () => setAttempt((value) => value + 1);
   useEffect(() => {
-    setSelectedPeriod(period);
     setPage(1);
-  }, [period]);
-  useEffect(() => {
-    setSelectedSeason(season);
-    setPage(1);
-  }, [season]);
+  }, [seasonId]);
   useEffect(() => {
     if (!active) return;
     let current = true;
@@ -70,18 +56,9 @@ export const MatchManager = ({
     setError('');
     const request = matchId
       ? publicMatchDetails(group.id, matchId, client)
-      : listGroupMatches(
-          group.id,
-          {
-            season: dayId ? null : selectedSeason,
-            dayId,
-            query,
-            page,
-            pageSize,
-            period: dayId ? 'all' : selectedPeriod,
-          },
-          client,
-        );
+      : dayId
+        ? listGroupMatches(group.id, { dayId, query, page, pageSize, period: 'all' }, client)
+        : listSeasonMatches(client, group.id, seasonId, { query, page, pageSize });
     request
       .then((result) => {
         if (current) {
@@ -103,8 +80,7 @@ export const MatchManager = ({
     group.id,
     dayId,
     active,
-    selectedSeason,
-    selectedPeriod,
+    seasonId,
     query,
     page,
     pageSize,
@@ -191,24 +167,6 @@ export const MatchManager = ({
                 setPage(1);
               }}
             />
-            {!dayId && (
-              <SeasonFilters
-                years={data?.seasons ?? []}
-                year={selectedSeason}
-                period={selectedPeriod}
-                allYears
-                onYearChange={(next) => {
-                  setSelectedSeason(next);
-                  setPage(1);
-                  onSeasonChange?.(next);
-                }}
-                onPeriodChange={(next) => {
-                  setSelectedPeriod(next);
-                  setPage(1);
-                  onPeriodChange?.(next);
-                }}
-              />
-            )}
             <Button disabled={loading} onClick={refresh}>
               Refresh matches
             </Button>
@@ -232,7 +190,9 @@ export const MatchManager = ({
                 <Typography>
                   {query
                     ? 'No matches found for this search.'
-                    : 'No finalized matches yet. Saved and synced matches appear here automatically.'}
+                    : seasonId
+                      ? 'No finalized matches in this season.'
+                      : 'No finalized matches yet. Saved and synced matches appear here automatically.'}
                 </Typography>
               )}
               {data.matches.map((match) => (
@@ -267,11 +227,6 @@ export const MatchManager = ({
             if (!historical.id) {
               setQuery('');
               setPage(1);
-            }
-            if (!dayId && saved.played_on) {
-              const year = Number(saved.played_on.slice(0, 4));
-              setSelectedSeason(year);
-              onSeasonChange?.(year);
             }
             setHistorical(null);
             setMatchId(saved.id);

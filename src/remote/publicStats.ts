@@ -1,4 +1,5 @@
 import { getPublicClient } from './client';
+import type { PublicGroupSummary } from './models';
 import type { RpcClient } from './transport';
 import { requestRpc } from './transport';
 const clientFor = async (supplied?: RpcClient | null) => {
@@ -16,6 +17,15 @@ const resolveGroupId = async (groupId: string, client: RpcClient) => {
   if (!data?.id) throw new Error('Group not found.');
   return data.id;
 };
+
+const orderPlayers = (players: PublicGroupSummary['players']) =>
+  [...players].sort(
+    (a, b) =>
+      b.points - a.points ||
+      b.wins - a.wins ||
+      a.name.localeCompare(b.name, 'pt', { sensitivity: 'base' }) ||
+      a.id.localeCompare(b.id),
+  );
 
 export const publicCommunity = async (communityId: string, suppliedClient?: RpcClient | null) => {
   const client = await clientFor(suppliedClient);
@@ -87,14 +97,13 @@ export const publicGroupSummary = async (
       throw new Error('Published matches changed while loading. Refresh to try again.');
     matches = [...matches, ...following.matches];
   }
-  data.players.sort(
-    (a, b) =>
-      b.points - a.points ||
-      b.wins - a.wins ||
-      a.name.localeCompare(b.name, 'pt', { sensitivity: 'base' }) ||
-      a.id.localeCompare(b.id),
-  );
-  return { ...data, page, page_size: pageSize, matches: matches.slice(start, start + pageSize) };
+  return {
+    ...data,
+    players: orderPlayers(data.players),
+    page,
+    page_size: pageSize,
+    matches: matches.slice(start, start + pageSize),
+  };
 };
 
 export const publicMatchDetails = async (
@@ -163,5 +172,103 @@ export const publicPlayerProfile = async (
   ) {
     throw new Error('The player profile response was incomplete. Refresh to try again.');
   }
+  return data;
+};
+
+export const publicGroupSeasonSummary = async (
+  groupRef: string,
+  {
+    seasonId = null,
+    page = 1,
+    pageSize = 25,
+    includeEmpty = false,
+  }: { seasonId?: string | null; page?: number; pageSize?: number; includeEmpty?: boolean } = {},
+  suppliedClient?: RpcClient | null,
+) => {
+  if (!Number.isInteger(page) || page < 1 || page > 100000 || ![5, 10, 25].includes(pageSize))
+    throw new Error('Invalid match page or page size.');
+  const client = await clientFor(suppliedClient);
+  const groupId = await resolveGroupId(groupRef, client);
+  const read = async (serverPage: number, selection: string | null) => {
+    const { data, error } = await requestRpc(client, 'public_group_season_summary', {
+      p_group_id: groupId,
+      p_season_id: selection,
+      p_page: serverPage,
+      p_include_empty: includeEmpty,
+    });
+    if (error) throw error;
+    if (
+      data?.group?.id !== groupId ||
+      !Array.isArray(data.catalog?.options) ||
+      !Array.isArray(data.players) ||
+      !Array.isArray(data.matches) ||
+      !Number.isInteger(data.match_count) ||
+      data.page !== serverPage ||
+      data.page_size !== 25
+    ) {
+      throw new Error('The public results response was incomplete. Refresh to try again.');
+    }
+    return data;
+  };
+
+  const offset = (page - 1) * pageSize;
+  const serverPage = Math.floor(offset / 25) + 1;
+  const start = offset % 25;
+  const data = await read(serverPage, seasonId);
+  let matches = data.matches;
+  if (start + pageSize > 25 && offset + (25 - start) < data.match_count) {
+    const selection = data.catalog.selection?.id;
+    if (!selection) throw new Error('The season selection was incomplete. Refresh to try again.');
+    const following = await read(serverPage + 1, selection);
+    if (following.match_count !== data.match_count || following.catalog.selection?.id !== selection)
+      throw new Error('Published matches changed while loading. Refresh to try again.');
+    matches = [...matches, ...following.matches];
+  }
+  return {
+    ...data,
+    players: orderPlayers(data.players),
+    page,
+    page_size: pageSize,
+    matches: matches.slice(start, start + pageSize),
+  };
+};
+
+export const publicPlayerSeasonProfile = async (
+  groupRef: string,
+  playerId: string,
+  {
+    seasonId = null,
+    page = 1,
+    pageSize = 5,
+  }: { seasonId?: string | null; page?: number; pageSize?: number } = {},
+  suppliedClient?: RpcClient | null,
+) => {
+  if (!Number.isInteger(page) || page < 1 || page > 100000 || ![5, 10, 25].includes(pageSize))
+    throw new Error('Invalid player match page.');
+  const client = await clientFor(suppliedClient);
+  const groupId = await resolveGroupId(groupRef, client);
+  const { data, error } = await requestRpc(client, 'public_player_season_profile', {
+    p_group_id: groupId,
+    p_player_ref: playerId,
+    p_season_id: seasonId,
+    p_page: page,
+    p_page_size: pageSize,
+  });
+  if (error) throw error;
+  if (
+    data?.group?.id !== groupId ||
+    !data.player?.id ||
+    ![data.player.id.toLowerCase(), data.player.display_id?.toLowerCase()].includes(
+      playerId.toLowerCase(),
+    ) ||
+    !Array.isArray(data.player.preferred_positions) ||
+    !Array.isArray(data.catalog?.options) ||
+    !Array.isArray(data.matches) ||
+    !data.statistics ||
+    !Number.isInteger(data.match_count) ||
+    data.page !== page ||
+    data.page_size !== pageSize
+  )
+    throw new Error('The player profile response was incomplete. Refresh to try again.');
   return data;
 };

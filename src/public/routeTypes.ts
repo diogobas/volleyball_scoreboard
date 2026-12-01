@@ -1,5 +1,6 @@
 export interface GroupHrefOptions {
   season?: number | null;
+  seasonId?: string | null;
   page?: number;
   matchId?: string | null;
   view?: string;
@@ -10,6 +11,7 @@ export interface GroupHrefOptions {
 interface GroupRouteBase {
   groupId: string;
   season: number | null;
+  seasonId?: string;
   page: number;
   pageSize: number;
   view: string;

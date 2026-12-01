@@ -52,6 +52,14 @@ export interface RpcResults {
   public_community: Models.PublicCommunity;
   public_group_summary: Models.PublicGroupSummary;
   public_group_period_summary: Models.PublicGroupSummary;
+  public_group_season_summary: Models.SeasonGroupSummary;
+  public_player_season_profile: Models.SeasonPlayerProfile;
+  list_group_season_matches: Models.SeasonMatchList;
+  preview_group_season: { retroactive: boolean; match_count: number };
+  start_group_season: { id: string };
+  get_group_season: Models.EditableSeason;
+  preview_group_season_edit: { match_count: number };
+  update_group_season: { id: string };
   public_match_details: Models.PublicMatch;
   public_player_profile: Models.PublicPlayerProfile;
   get_match_for_edit: Models.EditableMatch;

@@ -1,7 +1,6 @@
 import { Alert, Box, Button, Chip, Paper, Stack, Typography } from '@mui/material';
 import { positionLabel, sexLabel } from '../../../game/playerProfile';
 import { percentage } from '../../../game/playerRates';
-import { periodTitle } from '../../../game/seasonPeriods';
 import { publicGroupHref, publicPlayerHref } from '../../../public/routes';
 import type { GroupHrefOptions, GroupRoute } from '../../../public/routeTypes';
 import type * as Models from '../../../remote/models';
@@ -11,7 +10,7 @@ import type { AsyncAction } from '../../types';
 import { MatchCard } from '../MatchCard';
 import { PlayerProfileEdit } from '../PlayerProfileEdit';
 export type PlayerProfileProps = {
-  data: Models.PublicPlayerProfile;
+  data: Models.SeasonPlayerProfile;
   route: Extract<GroupRoute, { kind: 'player' }>;
   loading: boolean;
   refresh: AsyncAction;
@@ -27,11 +26,11 @@ const resultLabels = {
   unassigned: 'No individual win · competitive team not assigned',
 };
 export const PlayerProfile = ({ data, route, loading, refresh }: PlayerProfileProps) => {
-  const { player, statistics: stats } = data;
+  const { player, statistics: stats, catalog } = data;
+  const seasonId = catalog.selection?.id;
   const href = (options: GroupHrefOptions) =>
     publicPlayerHref(route.groupId, route.playerId, {
-      season: data.season,
-      period: data.period,
+      seasonId,
       pageSize: data.page_size,
       ...options,
     });
@@ -79,11 +78,9 @@ export const PlayerProfile = ({ data, route, loading, refresh }: PlayerProfilePr
       </Paper>
       <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 2, alignItems: 'center' }}>
         <SeasonFilters
-          years={data.seasons}
-          year={data.season}
-          period={data.period}
-          onYearChange={(season) => navigate({ season })}
-          onPeriodChange={(period) => navigate({ period })}
+          catalog={catalog}
+          disabled={loading}
+          onChange={(seasonId) => navigate({ seasonId })}
         />
         <Button disabled={loading} onClick={refresh}>
           Refresh player
@@ -91,7 +88,7 @@ export const PlayerProfile = ({ data, route, loading, refresh }: PlayerProfilePr
       </Stack>
       <Box>
         <Typography component="h2" variant="h5" sx={{ mb: 2 }}>
-          Statistics · {periodTitle(data.season, data.period)}
+          Statistics{catalog.selection && ` · ${catalog.selection.name}`}
         </Typography>
         <Box
           sx={{
@@ -192,8 +189,7 @@ export const PlayerProfile = ({ data, route, loading, refresh }: PlayerProfilePr
                     component="a"
                     sx={{ alignSelf: 'start' }}
                     href={publicGroupHref(route.groupId, {
-                      season: data.season,
-                      period: data.period,
+                      seasonId,
                       matchId: match.id,
                     })}
                   >
