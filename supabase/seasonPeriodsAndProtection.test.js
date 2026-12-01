@@ -153,5 +153,71 @@ test('season periods filter complete statistics and finalized results cannot be 
     const empty = await rpc('public_group_season_summary', [otherGroup.id, first.id, 1], null, 'anon');
     assert.deepEqual(empty.catalog, { selection: null, options: [] });
     assert.equal(empty.match_count, 0);
+
+    const getSeason = id => rpc('get_group_season', [group.id, id]);
+    const previewEdit = (date, version) =>
+      rpc('preview_group_season_edit', [group.id, first.id, date, version]);
+    const update = (name, date, version, expected = null) =>
+      rpc('update_group_season', [group.id, first.id, name, date, version, expected]);
+    assert.deepEqual(await getSeason(first.id), {
+      id: first.id, name: 'Club season', starts_on: '2026-11-30', ends_on: null, version: 1,
+    });
+    await assert.rejects(rpc('get_group_season', [group.id, first.id], null, 'anon'), /permission denied/);
+    await assert.rejects(rpc('get_group_season', [otherGroup.id, first.id], outsider), /Season not found in this group/);
+    await assert.rejects(
+      rpc('update_group_season', [group.id, first.id, 'Unauthorized', '2026-11-30', 1], outsider),
+      /Only group administrators/
+    );
+    assert.deepEqual(await update('Renamed season', '2026-11-30', 1), { id: first.id });
+    assert.equal((await getSeason(first.id)).version, 2);
+    assert.equal((await results(first.id)).catalog.selection.name, 'Renamed season');
+    assert.equal((await results(first.id)).match_count, 4);
+    await assert.rejects(previewEdit('2026-12-02', 1), /This season changed/);
+    await assert.rejects(previewEdit('2027-01-01', 2), /already starts on this date/);
+    assert.equal((await previewEdit('2027-01-02', 2)).match_count, 4);
+    const editImpact = await previewEdit('2026-12-02', 2);
+    assert.deepEqual(editImpact, { match_count: 2 });
+    await assert.rejects(update('Renamed season', '2026-12-02', 2), /needs confirmation/);
+    await register('2026-12-01');
+    await assert.rejects(update('Renamed season', '2026-12-02', 2, editImpact.match_count), /Review the preview again/);
+    const annualBeforeEdit = await results('year:2026');
+    assert.deepEqual(await update('Renamed season', '2026-12-02', 2, 3), { id: first.id });
+    assert.equal((await getSeason(first.id)).starts_on, '2026-12-02');
+    assert.equal((await getSeason(first.id)).version, 3);
+    assert.equal((await results(first.id)).match_count, 2);
+    assert.equal((await results('legacy:2026:winter')).match_count, 4);
+    assert.equal((await results('year:2026')).match_count, annualBeforeEdit.match_count);
+    assert.equal((await results('year:2026')).point_count, annualBeforeEdit.point_count);
+
+    const previewWindow = end => rpc('preview_group_season_edit', [group.id, first.id, '2026-12-02', 3, end]);
+    const updateWindow = (end, version, expected) =>
+      rpc('update_group_season', [group.id, first.id, 'Renamed season', '2026-12-02', version, expected, end]);
+    await assert.rejects(previewWindow('2026-12-01'), /on or after the start date/);
+    await assert.rejects(previewWindow('2027-01-01'), /overlap another season/);
+    assert.deepEqual(await previewWindow('2026-12-03'), { match_count: 1 });
+    await assert.rejects(updateWindow('2026-12-03', 3, null), /needs confirmation/);
+    await updateWindow('2026-12-03', 3, 1);
+    assert.equal((await getSeason(first.id)).ends_on, '2026-12-03');
+    assert.deepEqual((await results(first.id)).matches.map(match => match.played_date), ['2026-12-03']);
+    assert.ok((await results('legacy:2026:winter')).matches.some(match => match.id === midnight));
+    await assert.rejects(
+      rpc('preview_group_season_edit', [group.id, next.id, '2026-12-03', 1, null]),
+      /overlap another season/
+    );
+    await update('Same window', '2026-12-02', 4);
+    assert.equal((await getSeason(first.id)).ends_on, '2026-12-03');
+    await updateWindow(null, 5, 1);
+    assert.equal((await results(first.id)).match_count, 2);
+
+    const exactDay = await register('2027-02-01');
+    const afterEnd = await register('2027-02-02');
+    const boundedPreview = await rpc('preview_group_season', [group.id, '2027-02-01', '2027-02-01']);
+    assert.equal(boundedPreview.match_count, 1);
+    const bounded = await rpc('start_group_season', [group.id, 'One day', '2027-02-01', 1, '2027-02-01']);
+    assert.equal((await getSeason(bounded.id)).ends_on, '2027-02-01');
+    assert.deepEqual((await results(bounded.id)).matches.map(match => match.id), [exactDay.id]);
+    assert.ok((await results('legacy:2027:winter')).matches.some(match => match.id === afterEnd.id));
+    assert.equal((await results(next.id)).match_count, 1);
+    assert.equal((await results('year:2027')).match_count, 3);
   });
 });

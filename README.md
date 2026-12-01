@@ -486,6 +486,13 @@ atravessam a virada. O admin e o público abrem na temporada mais recente com pa
 Temporadas criadas sem partidas podem ser selecionadas no admin e entram no público quando houver
 um primeiro resultado publicado.
 
+Aplique [20261201000300_edit_group_seasons.sql](supabase/migrations/20261201000300_edit_group_seasons.sql)
+e depois [20261201000400_group_season_end_dates.sql](supabase/migrations/20261201000400_group_season_end_dates.sql)
+para usar **Edit season** e a data de fim no admin. As datas de início e fim são inclusivas.
+Com o fim em branco, a temporada termina na véspera da próxima. Partidas fora dos intervalos
+continuam disponíveis nos recortes de calendário e na visão anual. A edição mantém o link da
+temporada e exige confirmação quando a alteração de datas afeta partidas publicadas.
+
 ### Temporadas por período e proteção dos resultados
 
 Aplique [20261109000100_season_periods_and_finalized_match_protection.sql](supabase/migrations/20261109000100_season_periods_and_finalized_match_protection.sql) antes de publicar esta interface. A migração acrescenta `public_group_period_summary` e `list_group_period_matches`, preservando as consultas anuais anteriores, e bloqueia exclusões pelas RPCs atuais e antigas, inclusive dias com resultados finalizados.

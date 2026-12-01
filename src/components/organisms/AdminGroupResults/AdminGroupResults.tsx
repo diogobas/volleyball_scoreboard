@@ -8,7 +8,7 @@ import { publicGroupSeasonSummary } from '../../../remote/publicStats';
 import { SeasonFilters } from '../../molecules/SeasonFilters';
 import { GroupSeason } from '../GroupSeason';
 import { MatchManager } from '../MatchManager';
-import { StartSeasonDialog } from './StartSeasonDialog';
+import { SeasonDialog } from './SeasonDialog';
 
 export type AdminGroupResultsProps = {
   client: SupabaseClient;
@@ -30,9 +30,10 @@ export const AdminGroupResults = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [creating, setCreating] = useState(false);
+  const [dialog, setDialog] = useState<{ seasonId?: string } | null>(null);
   const [message, setMessage] = useState('');
   const refresh = () => setAttempt((value) => value + 1);
+  const selectedSeason = data?.catalog.selection;
 
   useEffect(() => {
     let active = true;
@@ -65,9 +66,14 @@ export const AdminGroupResults = ({
         <Button disabled={loading} onClick={refresh}>
           Refresh results
         </Button>
-        <Button variant="outlined" onClick={() => setCreating(true)}>
+        <Button variant="outlined" onClick={() => setDialog({})}>
           Start season
         </Button>
+        {selectedSeason?.kind === 'custom' && (
+          <Button disabled={loading} onClick={() => setDialog({ seasonId: selectedSeason.id })}>
+            Edit season
+          </Button>
+        )}
       </Stack>
       {error && (
         <Alert severity="warning" action={<Button onClick={refresh}>Retry</Button>}>
@@ -101,21 +107,23 @@ export const AdminGroupResults = ({
             client={client}
             group={group}
             active={view === 'matches'}
-            seasonId={data.catalog.selection?.id ?? null}
+            seasonId={selectedSeason?.id ?? null}
             refreshKey={attempt}
             onChanged={refresh}
           />
         </Box>
       )}
-      {creating && (
-        <StartSeasonDialog
+      {dialog && (
+        <SeasonDialog
           client={client}
           groupId={group.id}
-          onClose={() => setCreating(false)}
+          seasonId={dialog.seasonId}
+          onClose={() => setDialog(null)}
           onSaved={(id) => {
-            setCreating(false);
+            setDialog(null);
             setSeasonId(id);
-            setMessage('Season started.');
+            if (dialog.seasonId) refresh();
+            setMessage(dialog.seasonId ? 'Season updated.' : 'Season started.');
           }}
         />
       )}

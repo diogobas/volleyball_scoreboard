@@ -13,6 +13,8 @@ const seasonOptions = [
 ];
 const newSeasonId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const futureSeasonId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const seasonDetails = new Map();
+let editPreviews = 0;
 const catalog = id => ({ selection: seasonOptions.find(item => item.id === id) ?? seasonOptions[0], options: seasonOptions });
 
 const allMatches = Array.from({ length: 26 }, (_, i) => ({
@@ -121,7 +123,25 @@ try {
       assert.equal(args.p_expected_match_count, retroactive ? 2 : null);
       const id = retroactive ? newSeasonId : futureSeasonId;
       seasonOptions.push({ id, name: args.p_name, kind: 'custom' });
+      seasonDetails.set(id, { id, name: args.p_name, starts_on: args.p_starts_on, ends_on: args.p_ends_on, version: 1 });
       json = { id };
+    }
+    else if (name === 'get_group_season') json = seasonDetails.get(args.p_season_id);
+    else if (name === 'preview_group_season_edit') {
+      const season = seasonDetails.get(args.p_season_id);
+      assert.equal(args.p_expected_version, season.version);
+      assert.equal(args.p_ends_on, '2026-12-01');
+      editPreviews++;
+      json = { match_count: 2 };
+    }
+    else if (name === 'update_group_season') {
+      const season = seasonDetails.get(args.p_season_id);
+      assert.equal(args.p_expected_version, season.version);
+      const datesUnchanged = args.p_starts_on === season.starts_on && args.p_ends_on === season.ends_on;
+      assert.equal(args.p_expected_match_count, datesUnchanged ? null : 2);
+      Object.assign(season, { name: args.p_name, starts_on: args.p_starts_on, ends_on: args.p_ends_on, version: season.version + 1 });
+      seasonOptions.find(option => option.id === season.id).name = season.name;
+      json = { id: season.id };
     }
     else if (name === 'public_group_season_summary') {
       const matches = args.p_season_id === futureSeasonId ? [] : args.p_season_id === newSeasonId ? allMatches.slice(0, 2) : allMatches;
@@ -254,9 +274,33 @@ try {
   await page.getByRole('button', { name: 'Start season', exact: true }).click();
   await startSeason.getByRole('textbox', { name: 'Season name' }).fill('Club season');
   await startSeason.getByLabel('Start date').fill('2026-11-01');
+  await startSeason.getByLabel('End date').fill('2026-11-30');
   await startSeason.getByRole('button', { name: 'Start season', exact: true }).click();
   await startSeason.getByRole('button', { name: 'Confirm start', exact: true }).click();
   await page.getByRole('table', { name: 'Player statistics for season Club season' }).waitFor();
+  const editSeason = page.getByRole('dialog', { name: 'Edit season', exact: true });
+  const editButton = page.getByRole('button', { name: 'Edit season', exact: true });
+  await editButton.click();
+  await editSeason.waitFor();
+  await editSeason.getByRole('status').waitFor({ state: 'hidden' });
+  assert.equal(await editSeason.getByRole('textbox', { name: 'Season name' }).inputValue(), 'Club season');
+  assert.equal(await editSeason.getByLabel('Start date').inputValue(), '2026-11-01');
+  assert.equal(await editSeason.getByLabel('End date').inputValue(), '2026-11-30');
+  await editSeason.getByRole('textbox', { name: 'Season name' }).fill('Club season renamed');
+  await editSeason.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await page.getByRole('table', { name: 'Player statistics for season Club season renamed' }).waitFor();
+  assert.equal(editPreviews, 0);
+  await editButton.click();
+  await editSeason.getByLabel('Start date').fill('2026-11-02');
+  await editSeason.getByLabel('End date').fill('2026-12-01');
+  await editSeason.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await editSeason.getByText('2 published matches will change seasons.', { exact: true }).waitFor();
+  assert.equal(seasonDetails.get(newSeasonId).starts_on, '2026-11-01');
+  await editSeason.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+  await editSeason.waitFor({ state: 'hidden' });
+  assert.equal(seasonDetails.get(newSeasonId).starts_on, '2026-11-02');
+  assert.equal(seasonDetails.get(newSeasonId).ends_on, '2026-12-01');
+  assert.equal(await page.getByRole('combobox', { name: 'Season', exact: true }).inputValue(), newSeasonId);
   await tab('Matches');
   await page.getByRole('navigation', { name: 'Matches pages' }).getByText('Page 1 of 1', { exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'View match', exact: true }).count(), 2);
@@ -268,6 +312,7 @@ try {
   await page.getByText('No finalized matches in this season.', { exact: true }).waitFor();
   await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption(defaultSeason);
   await page.getByText('Page 1 of 6', { exact: true }).waitFor();
+  assert.equal(await editButton.count(), 0);
   await tab('Access');
   await page.getByRole('button', { name: 'Add administrator', exact: true }).waitFor();
   assert.equal(await page.getByRole('table').count(), 0);

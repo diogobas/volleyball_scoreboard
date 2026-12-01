@@ -261,6 +261,13 @@ export interface SeasonCatalog {
   selection: SeasonOption | null;
   options: SeasonOption[];
 }
+export interface EditableSeason {
+  id: string;
+  name: string;
+  starts_on: string;
+  ends_on: string | null;
+  version: number;
+}
 export type SeasonGroupSummary = Omit<PublicGroupSummary, 'season' | 'seasons' | 'period'> & {
   catalog: SeasonCatalog;
 };
