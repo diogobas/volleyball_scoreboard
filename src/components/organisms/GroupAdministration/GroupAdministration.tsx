@@ -45,6 +45,8 @@ export const GroupAdministration = ({
   const [name, setName] = useState('');
   const [communityId, setCommunityId] = useState(community?.id ?? '');
   const [creating, setCreating] = useState(false);
+  const [renameName, setRenameName] = useState<string | null>(null);
+  const [renameError, setRenameError] = useState('');
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -95,7 +97,10 @@ export const GroupAdministration = ({
     };
   }, [client, selected, attempt]);
 
-  const run = async (action: (api: ReturnType<typeof remoteGroups>) => Promise<unknown>) => {
+  const run = async (
+    action: (api: ReturnType<typeof remoteGroups>) => Promise<unknown>,
+    onFailure = setError,
+  ) => {
     if (busy) return;
     setBusy(true);
     setError('');
@@ -103,7 +108,7 @@ export const GroupAdministration = ({
     try {
       await action(remoteGroups(client));
     } catch (failure) {
-      setError(
+      onFailure(
         errorMessage(failure) || 'The change could not be confirmed. Refresh before trying again.',
       );
     } finally {
@@ -122,6 +127,22 @@ export const GroupAdministration = ({
       selectGroup(group);
       setMessage('Group created. You are its first administrator.');
     });
+  };
+
+  const rename = (event: React.SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selected || !renameName?.trim()) return;
+    setRenameError('');
+    run(async (api) => {
+      const group = await api.rename(selected.id, renameName, selected.name);
+      setSelected({ ...selected, ...group });
+      setGroups(
+        (previous) =>
+          previous?.map((item) => (item.id === group.id ? { ...item, ...group } : item)) ?? null,
+      );
+      setRenameName(null);
+      setMessage('Group name updated.');
+    }, setRenameError);
   };
 
   const selectedGroup = selected
@@ -163,11 +184,61 @@ export const GroupAdministration = ({
               setMessage('');
             }}
             action={
-              <Button component="a" href={publicGroupHref(selected.display_id ?? selected.id)}>
-                Public group page
-              </Button>
+              <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
+                <Button
+                  disabled={busy}
+                  onClick={() => {
+                    setRenameError('');
+                    setRenameName(selected.name);
+                  }}
+                >
+                  Rename group
+                </Button>
+                <Button component="a" href={publicGroupHref(selected.display_id ?? selected.id)}>
+                  Public group page
+                </Button>
+              </Stack>
             }
           />
+          {renameName !== null && (
+            <Dialog
+              open
+              onClose={busy ? undefined : () => setRenameName(null)}
+              fullWidth
+              maxWidth="xs"
+              aria-labelledby="rename-group-title"
+            >
+              <Box component="form" onSubmit={rename}>
+                <DialogTitle id="rename-group-title">Rename group</DialogTitle>
+                <DialogContent>
+                  {renameError && <Alert severity="error">{renameError}</Alert>}
+                  <TextField
+                    autoFocus
+                    fullWidth
+                    margin="dense"
+                    label="Group name"
+                    required
+                    value={renameName}
+                    disabled={busy}
+                    onChange={(event) => setRenameName(event.target.value)}
+                    slotProps={{ htmlInput: { maxLength: 80 } }}
+                  />
+                </DialogContent>
+                <DialogActions>
+                  <Button disabled={busy} onClick={() => setRenameName(null)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    disabled={busy || !renameName.trim() || renameName.trim() === selected.name}
+                  >
+                    Save name
+                  </Button>
+                </DialogActions>
+              </Box>
+            </Dialog>
+          )}
           {view === 'players' && (
             <SectionNavigation
               value={playersView}

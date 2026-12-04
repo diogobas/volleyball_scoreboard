@@ -47,6 +47,12 @@ try {
     else if (name === 'user') json = user;
     else if (name === 'list_my_communities') json = [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', display_id: 'C-1', name: 'Montreal Volleyball Community', region: 'Montreal' }];
     else if (name === 'list_my_groups') json = [group];
+    else if (name === 'rename_group') {
+      assert.equal(args.p_group_id, group.id);
+      assert.equal(args.p_expected_name, group.name);
+      group.name = args.p_name;
+      json = group;
+    }
     else if (name === 'public_group_info') json = group;
     else if (name === 'public_player_season_profile') {
       const player = registryPlayers.find(player => player.id === args.p_player_ref || player.display_id === args.p_player_ref);
@@ -176,6 +182,14 @@ try {
   assert.equal(await page.getByRole('textbox', { name: 'Time zone', exact: true }).count(), 0);
   await createGroup.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('button', { name: 'Manage group', exact: true }).click();
+  await page.getByRole('button', { name: 'Rename group', exact: true }).click();
+  const renameGroup = page.getByRole('dialog', { name: 'Rename group', exact: true });
+  const groupName = renameGroup.getByRole('textbox', { name: 'Group name' });
+  assert.equal(await groupName.inputValue(), 'Public navigation test');
+  await groupName.fill('Friday Volleyball Mixed - 6:15PM -8:15PM');
+  await renameGroup.getByRole('button', { name: 'Save name', exact: true }).click();
+  await page.getByRole('heading', { name: 'Friday Volleyball Mixed - 6:15PM -8:15PM' }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Public group page' }).getAttribute('href'), '#/groups/G-1');
   const nav = page.getByRole('tablist', { name: 'Administration sections' });
   assert.notEqual(await nav.getAttribute('aria-orientation'), 'vertical');
   const tab = async name => { await nav.getByRole('tab', { name, exact: true }).click(); };
