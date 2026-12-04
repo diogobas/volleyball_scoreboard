@@ -34,6 +34,7 @@ const emptyLineup = (): Models.DayLineup => ({
   A: { name: 'Team 1', players: Array(6).fill(null) },
   B: { name: 'Team 2', players: Array(6).fill(null) },
 });
+const playerNames = new Intl.Collator('pt', { numeric: true });
 const todayIn = (zone: string) =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: zone,
@@ -57,6 +58,7 @@ export const GameDayAdministration = ({
   const [days, setDays] = useState<Models.GameDay[]>([]);
   const [context, setContext] = useState<Models.GameDayDetails | null>(null);
   const [lineup, setLineup] = useState<Models.DayLineup>(emptyLineup);
+  const [lineupPreviewOpen, setLineupPreviewOpen] = useState(false);
   const [date, setDate] = useState(() => todayIn(group.time_zone));
   const [registryLoading, setRegistryLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -303,6 +305,71 @@ export const GameDayAdministration = ({
             )}
             {((!context && creating) || (context && dayView === 'lineup')) && (
               <>
+                <Button
+                  variant="outlined"
+                  sx={{ alignSelf: 'start' }}
+                  disabled={
+                    busy || !Object.values(lineup).some(({ players }) => players.some(Boolean))
+                  }
+                  onClick={() => setLineupPreviewOpen(true)}
+                >
+                  Clean lineup
+                </Button>
+                <Dialog
+                  open={lineupPreviewOpen && view === 'days'}
+                  onClose={() => setLineupPreviewOpen(false)}
+                  aria-labelledby="clean-lineup-title"
+                  fullWidth
+                  maxWidth="sm"
+                  slotProps={{
+                    backdrop: { sx: { bgcolor: 'background.default' } },
+                    paper: { sx: { m: 2, width: 'calc(100% - 32px)' } },
+                  }}
+                >
+                  <DialogTitle id="clean-lineup-title">Lineup</DialogTitle>
+                  <DialogContent dividers>
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                        gap: 2,
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
+                      {(['A', 'B'] as const).map((id) => {
+                        const team = lineup[id];
+                        const teamName = team.name.trim() || (id === 'A' ? 'Team 1' : 'Team 2');
+                        const players = team.players
+                          .filter((player) => player !== null)
+                          .sort((a, b) => playerNames.compare(a.name, b.name));
+
+                        return (
+                          <Box key={id}>
+                            <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 700 }}>
+                              {teamName}
+                            </Typography>
+                            <Stack
+                              component="ul"
+                              role="list"
+                              aria-label={teamName}
+                              spacing={0.5}
+                              sx={{ listStyle: 'none', p: 0, m: 0, mt: 1 }}
+                            >
+                              {players.map((player) => (
+                                <Typography component="li" key={player.id}>
+                                  {player.name}
+                                </Typography>
+                              ))}
+                            </Stack>
+                          </Box>
+                        );
+                      })}
+                    </Box>
+                  </DialogContent>
+                  <DialogActions>
+                    <Button onClick={() => setLineupPreviewOpen(false)}>Close</Button>
+                  </DialogActions>
+                </Dialog>
                 <DayLineupEditor
                   lineup={lineup}
                   players={players}

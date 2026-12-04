@@ -445,6 +445,25 @@ try {
   await page.getByRole('textbox', { name: 'Team A name', exact: true }).fill('Red team');
   await selectSlot('A', 1, 'player-12');
   await role('A', 1).selectOption('OH');
+  await selectSlot('B', 5, '');
+  await page.getByRole('button', { name: 'Clean lineup', exact: true }).click();
+  const cleanLineup = page.getByRole('dialog', { name: 'Lineup', exact: true });
+  assert.deepEqual(await cleanLineup.getByRole('list', { name: 'Red team' }).getByRole('listitem').allTextContents(),
+    ['Carlos', 'Chicó', 'Diego', 'Dimitri', 'Diogo', 'Geraldo']);
+  assert.deepEqual(await cleanLineup.getByRole('list', { name: 'Team 2' }).getByRole('listitem').allTextContents(),
+    ['Gaëtan', 'Jota', 'Kaue', 'KJ', 'Phillip']);
+  assert.equal(await cleanLineup.getByRole('button').count(), 1);
+  assert.ok(await cleanLineup.evaluate(dialog => {
+    const rect = dialog.getBoundingClientRect();
+    return rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight &&
+      dialog.scrollHeight === dialog.clientHeight;
+  }), 'The preview fits the mobile viewport');
+  await cleanLineup.getByRole('button', { name: 'Close', exact: true }).click();
+  await cleanLineup.waitFor({ state: 'hidden' });
+  assert.equal(await slot('A', 1).inputValue(), 'Dimitri · Regular');
+  assert.equal(await role('A', 1).inputValue(), 'OH');
+  assert.equal(dayLineups.get('created-day').A.players[0].name, 'Anderson');
+  await selectSlot('B', 5, 'player-10');
   await slot('B', 5).fill('Mejdi');
   await page.getByRole('option', { name: '＋ Add player…', exact: true }).click();
   let lineupAdd = page.getByRole('dialog', { name: 'Add player', exact: true });
