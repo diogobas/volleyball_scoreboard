@@ -132,4 +132,29 @@ test('communities inherit group administration, reuse explicit player identities
     await assert.rejects(rpc('public_match_details', [foreign.id, id], null, 'anon'), /not found/);
     await assert.rejects(rpc('delete_final_match', [target.id, id, 1, 'Delete']), /cannot be deleted/);
   });
+  await t.test('group and community administrators can rename only their own groups without changing public links or results', async () => {
+    await db.exec(await readFile(new URL('./migrations/20261204000100_group_renaming.sql', import.meta.url), 'utf8'));
+    const groupInfo = () => rpc('public_group_info', [legacy.display_id], null, 'anon');
+    const rename = (name, expected = legacy.name, user = groupAdmin) =>
+      rpc('rename_group', [legacy.id, name, expected], user);
+    const original = await groupInfo();
+    await assert.rejects(rpc('rename_group', [legacy.id, 'Anon', original.name], null, 'anon'), /permission denied/);
+    await assert.rejects(rename('Wrong community', original.name, otherAdmin), /Only group administrators/);
+    await assert.rejects(rpc('rename_group', [target.id, 'Sibling', target.name], groupAdmin), /Only group administrators/);
+    await assert.rejects(rename(' '), /1–80 characters/);
+    await assert.rejects(rename('x'.repeat(81)), /1–80 characters/);
+    const saved = await rename('  Renamed   Montreal group ');
+    assert.equal(saved.name, 'Renamed Montreal group');
+    assert.equal(saved.id, original.id);
+    assert.equal(saved.display_id, original.display_id);
+    assert.equal(saved.time_zone, legacy.time_zone);
+    assert.equal(saved.community_id, community.id);
+    assert.equal((await groupInfo()).name, saved.name);
+    assert.equal((await rename(saved.name)).name, saved.name);
+    await assert.rejects(rename('Stale edit'), /group name changed/);
+    const communityEdit = await rename('Final group name', saved.name, owner);
+    assert.equal((await groupInfo()).name, communityEdit.name);
+    const after = await rpc('public_group_period_summary', [legacy.id, 2026, 1, 'fall'], null, 'anon');
+    assert.deepEqual(after.matches, previousSummary.matches);
+  });
 });

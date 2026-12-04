@@ -11,6 +11,16 @@ export const remoteGroups = (client: RpcClient) => {
   };
   return {
     list: () => rpc('list_my_groups'),
+    rename: async (groupId: string, name: string, expectedName: string) => {
+      const group = await rpc('rename_group', {
+        p_group_id: groupId,
+        p_name: name.trim(),
+        p_expected_name: expectedName,
+      });
+      if (group?.id !== groupId || typeof group.name !== 'string' || !group.name)
+        throw new Error('The group name could not be confirmed. Refresh your groups.');
+      return group;
+    },
     create: async (name: string, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone) => {
       const rows = await rpc('create_group', { p_name: name.trim(), p_time_zone: timeZone.trim() });
       if (!rows?.[0])

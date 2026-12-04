@@ -39,6 +39,7 @@ export interface RpcResults {
   delete_group_player: unknown;
   delete_final_match: unknown;
   list_my_groups: Models.Group[];
+  rename_group: Models.Group;
   list_my_communities: Models.Community[];
   create_group: Models.Group[];
   create_community_group: Models.Group;
