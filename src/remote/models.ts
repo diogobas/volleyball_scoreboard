@@ -147,6 +147,10 @@ interface PlayerStatistics {
   days: number;
   attendance_day_count: number;
 }
+interface PlayerSetStatistics {
+  sets_played: number;
+  points_per_set: number | null;
+}
 interface PublicPlayer extends RegisteredPlayer, PlayerStatistics {
   preferred_positions: string[];
   removed?: boolean;
@@ -268,11 +272,19 @@ export interface EditableSeason {
   ends_on: string | null;
   version: number;
 }
-export type SeasonGroupSummary = Omit<PublicGroupSummary, 'season' | 'seasons' | 'period'> & {
+export type SeasonGroupSummary = Omit<
+  PublicGroupSummary,
+  'season' | 'seasons' | 'period' | 'players'
+> & {
   catalog: SeasonCatalog;
+  players: (PublicPlayer & PlayerSetStatistics)[];
 };
-export type SeasonPlayerProfile = Omit<PublicPlayerProfile, 'season' | 'seasons' | 'period'> & {
+export type SeasonPlayerProfile = Omit<
+  PublicPlayerProfile,
+  'season' | 'seasons' | 'period' | 'statistics'
+> & {
   catalog: SeasonCatalog;
+  statistics: PlayerStatistics & PlayerSetStatistics;
 };
 export type SeasonMatchList = Omit<MatchList, 'seasons' | 'period'> & {
   catalog: SeasonCatalog;

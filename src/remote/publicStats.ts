@@ -18,7 +18,7 @@ const resolveGroupId = async (groupId: string, client: RpcClient) => {
   return data.id;
 };
 
-const orderPlayers = (players: PublicGroupSummary['players']) =>
+const orderPlayers = <Player extends PublicGroupSummary['players'][number]>(players: Player[]) =>
   [...players].sort(
     (a, b) =>
       b.points - a.points ||

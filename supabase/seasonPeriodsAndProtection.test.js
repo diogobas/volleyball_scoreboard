@@ -220,4 +220,71 @@ test('season periods filter complete statistics and finalized results cannot be 
     assert.equal((await results(next.id)).match_count, 1);
     assert.equal((await results('year:2027')).match_count, 3);
   });
+
+  await t.test('points per set use published set lineups and individual points across match pages', async () => {
+    const seasonId = 'year:2025';
+    const scorer = players[0];
+    const reserve = await rpc('save_group_player', [group.id, randomUUID(), 'Set reserve', 'regular', null]);
+    const other = { id: reserve.id, name: reserve.name };
+    const teams = { team_a_name: 'Home', team_b_name: 'Away' };
+    const rosters = { A: players.slice(0, 6), B: players.slice(6) };
+    const point = player => ({ team: 'A', player_id: player.id, player_name: player.name, is_opponent_error: false });
+    const error = { team: 'A', player_id: null, player_name: null, is_opponent_error: true };
+    const body = {
+      ...teams, format_version: 1, id: randomUUID(), group_id: group.id,
+      started_at: '2025-09-01T22:00:00Z', closed_at: '2025-09-01T23:00:00Z',
+      sets: [
+        { ...teams, rosters, score_a: 4, score_b: 0, points: [point(scorer), point(scorer), point(scorer), error] },
+        { ...teams, rosters, score_a: 1, score_b: 0, points: [error] },
+        { ...teams, rosters: { ...rosters, A: [other, ...rosters.A.slice(1)] }, score_a: 1, score_b: 0, points: [point(other)] },
+      ],
+    };
+    await rpc('submit_match', [body]);
+    const unpublished = randomUUID();
+    await rpc('submit_match', [{ ...body, id: unpublished }]);
+    await q('update public.matches set published = false where id = $1', [unpublished]);
+
+    // A roster saved for an unplayed set must not increase the denominator.
+    await q('insert into public.match_sets values ($1, $2, 4, 0, 0)', [body.id, group.id]);
+    await q("insert into public.set_players values ($1, $2, 4, 'A', 1, $3, $4)", [body.id, group.id, scorer.id, scorer.name]);
+
+    const historical = bodies.at(-1);
+    for (let i = 0; i < 24; i++) {
+      await rpc('save_historical_match', [group.id, { ...historical, id: randomUUID() }, null, 'Register result', randomUUID()]);
+    }
+    const summary = (page, season = seasonId) =>
+      rpc('public_group_season_summary', [group.id, season, page], null, 'anon');
+    const profile = (id, page, season = seasonId) =>
+      rpc('public_player_season_profile', [group.id, id, season, page, 5], null, 'anon');
+    const row = (data, id) => data.players.find(player => player.id === id);
+    const metrics = ({ points, sets_played, points_per_set }) => ({ points, sets_played, points_per_set });
+
+    const first = await summary(1), second = await summary(2);
+    assert.equal(first.match_count, 26);
+    assert.equal(first.matches.length, 25);
+    assert.deepEqual(second.matches.map(match => match.id), [body.id]);
+    assert.deepEqual(first.players, second.players);
+
+    const scorerMetrics = { points: 28, sets_played: 2, points_per_set: 1.5 };
+    const zeroMetrics = { points: 0, sets_played: 3, points_per_set: 0 };
+    assert.deepEqual(metrics(row(first, scorer.id)), scorerMetrics);
+    assert.deepEqual(metrics(row(first, players[1].id)), zeroMetrics);
+    assert.deepEqual(metrics(row(first, other.id)), { points: 1, sets_played: 1, points_per_set: 1 });
+
+    const firstProfile = await profile(scorer.id, 1), lastProfile = await profile(scorer.id, 6);
+    assert.equal(firstProfile.match_count, 26);
+    assert.deepEqual(lastProfile.matches.map(match => match.id), [body.id]);
+    assert.deepEqual(firstProfile.statistics, lastProfile.statistics);
+    assert.deepEqual(metrics(lastProfile.statistics), scorerMetrics);
+    assert.deepEqual(metrics((await profile(players[1].id, 1)).statistics), zeroMetrics);
+
+    const historicalSeason = 'legacy:2026:spring';
+    const historicalMetrics = { points: 2, sets_played: 0, points_per_set: null };
+    assert.deepEqual(metrics(row(await summary(1, historicalSeason), scorer.id)), historicalMetrics);
+    assert.deepEqual(metrics((await profile(scorer.id, 1, historicalSeason)).statistics), historicalMetrics);
+    await rpc('delete_group_player', [group.id, other.id, reserve.version]);
+    const removed = await profile(other.id, 1, historicalSeason);
+    assert.equal(removed.player.removed, true);
+    assert.deepEqual(metrics(removed.statistics), { points: 0, sets_played: 0, points_per_set: null });
+  });
 });
