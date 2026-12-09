@@ -150,9 +150,9 @@ const attempt = async <T>(
     owner,
     signal: controller.signal,
     check: async () => {
-      controller.signal.throwIfAborted();
+      if (controller.signal.aborted) throw controller.signal.reason ?? interrupted;
       if (!(await updateOwned(database, id, owner))) throw interrupted;
-      controller.signal.throwIfAborted();
+      if (controller.signal.aborted) throw controller.signal.reason ?? interrupted;
     },
   };
   try {

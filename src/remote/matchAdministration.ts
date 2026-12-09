@@ -32,14 +32,14 @@ const rpc = async <K extends keyof RpcResults & string>(
     return await Promise.race([
       (async () => {
         const { client, userId } = await connection(supplied);
-        controller.signal.throwIfAborted();
+        if (controller.signal.aborted) throw timeoutError;
         let request = requestRpc(client, name, args);
         if (request.abortSignal) request = request.abortSignal(controller.signal);
         const { data, error } = await request;
-        controller.signal.throwIfAborted();
+        if (controller.signal.aborted) throw timeoutError;
         if (error) throw error;
         const current = await client.auth.getSession();
-        controller.signal.throwIfAborted();
+        if (controller.signal.aborted) throw timeoutError;
         if (current.error || current.data.session?.user.id !== userId)
           throw new Error(
             'The signed-in account changed. Reload the administrator tools before continuing.',

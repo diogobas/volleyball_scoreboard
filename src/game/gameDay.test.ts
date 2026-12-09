@@ -108,7 +108,12 @@ test('binding an offline free-name match preserves history; code updates never c
   );
 });
 
-test('lost remote response keeps the archive, and retry removes it only after an exact durable receipt', async (t) => {
+test('without throwIfAborted, a lost response keeps the archive and an exact retry receipt clears it', async (t) => {
+  const prototype = AbortSignal.prototype;
+  const descriptor = required(Object.getOwnPropertyDescriptor(prototype, 'throwIfAborted'));
+  assert.ok(Reflect.deleteProperty(prototype, 'throwIfAborted'));
+  t.after(() => Object.defineProperty(prototype, 'throwIfAborted', descriptor));
+
   const db = await database(t);
   const item = archive(close(point(applyDayLineup(enableCourtMode(createMatch()), context))));
   await saveArchive(db, item);
