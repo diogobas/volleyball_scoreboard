@@ -7,9 +7,11 @@ const browser = await chromium.launch({channel:'chrome',headless:true});
 const group={id:'11111111-1111-4111-8111-111111111111',name:'Court test',time_zone:'America/Toronto'};
 const dayId='22222222-2222-4222-8222-222222222222';
 const people=Array.from({length:13},(_,i)=>({id:`33333333-3333-4333-8333-${String(i).padStart(12,'0')}`,name:`Person ${i+1}`}));
-const lineup={A:{name:'Home',players:people.slice(0,6)},B:{name:'Away',players:people.slice(6,12)}};
+let lineup={A:{name:'Home',players:people.slice(0,6)},B:{name:'Away',players:people.slice(6,12)}};
 let day={id:dayId,group_id:group.id,play_date:'2026-11-07',state:'open',version:1,lineup_version:1};
 const code='sample-game-code'; const receipts=[]; const errors=[]; let uploads=0;
+let validCode = code;
+let failCodeLookup = false;
 const now=Math.floor(Date.now()/1000), userId='44444444-4444-4444-8444-444444444444';
 const token=[{alg:'HS256',typ:'JWT'},{sub:userId,email:'admin@test.local',role:'authenticated',exp:now+3600,iat:now}].map(v=>Buffer.from(JSON.stringify(v)).toString('base64url')).join('.')+'.'+Buffer.alloc(32).toString('base64url');
 const session={access_token:token,refresh_token:'test-refresh',expires_at:now+3600,expires_in:3600,token_type:'bearer',user:{id:userId,email:'admin@test.local',app_metadata:{},user_metadata:{},aud:'authenticated',role:'authenticated'}};
@@ -28,7 +30,11 @@ try {
     if(name==='token')result=session;
     else if(name==='user')result=session.user;
     else if(name==='logout')return route.fulfill({status:204,headers});
-    else if(name==='redeem_day_code')result={day_id:dayId,group_id:group.id,group_name:group.name,play_date:day.play_date,lineup_version:1,lineup};
+    else if(name==='redeem_day_code') {
+      if (failCodeLookup) return route.abort('internetdisconnected');
+      if (args.p_code !== validCode) return route.fulfill({ status: 403, headers, json: { message: 'Code is invalid or revoked.' } });
+      result={day_id:dayId,group_id:group.id,group_name:group.name,play_date:day.play_date,lineup_version:day.lineup_version,lineup};
+    }
     else if(name==='receive_day_match') {
       uploads++;const existing=receipts.find(r=>r.id===args.p_match.id);
       if(!existing)receipts.push({id:args.p_match.id,day_id:dayId,submission:args.p_match,draft:null,decision:'approved',version:1,audit:[],received_at:new Date().toISOString()});
@@ -61,7 +67,8 @@ try {
   const actionLabels = async () => (await page.locator('.actions button').allTextContents()).map(text=>text.trim());
   assert.deepEqual(await actionLabels(),['Undo','Close set','Edit names','Switch sides']);
   await page.getByRole('tab',{name:'Statistics',exact:true}).click();
-  assert.deepEqual(await actionLabels(),['Save match','Saved matches (0)']);
+  assert.deepEqual(await actionLabels(),['Save match','Saved matches (0)','Sync game day']);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.equal(await page.getByRole('button',{name:'Save match',exact:true}).isDisabled(),true);
   await page.getByRole('tab',{name:'Game',exact:true}).click();
   for(const old of ['Account & groups','Players & sync','Public results'])assert.equal(await page.getByRole('button',{name:old,exact:true}).count(),0);
@@ -73,24 +80,75 @@ try {
   const link=page.getByRole('dialog',{name:'Game-day code',exact:true});
   await link.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.getByRole('button',{name:'Add point to Operator edit — Team 1',exact:true}).waitFor();
-  async function loadPregameLineup() {
-    await page.getByRole('button',{name:'Use game-day code',exact:true}).click();
-    await link.getByLabel(/^Code/).fill(code);await link.getByRole('button',{name:'Check code',exact:true}).click();
-    await link.getByText('Court test · 2026-11-07',{exact:true}).waitFor();
-    await link.getByRole('button',{name:'Load lineup',exact:true}).click();
-    await page.getByRole('button',{name:'Add point to Person 1 — Home',exact:true}).waitFor();await saved();
-    assert.equal(await page.locator('[aria-label="Match setup"]').count(),0);
-    assert.equal(await page.getByRole('button',{name:'Change game-day code',exact:true}).count(),0);
-    assert.ok(Math.abs(await page.locator('.court').evaluate(node=>node.getBoundingClientRect().top)) < 2);
-    assert.equal(await edit.count(),0);
-  }
+  const gameTab = page.getByRole('tab', { name: 'Game', exact: true });
+  const statisticsTab = page.getByRole('tab', { name: 'Statistics', exact: true });
+  const checkCode = link.getByRole('button', { name: 'Check code', exact: true });
+  const loadLineup = link.getByRole('button', { name: 'Load lineup', exact: true });
+  const codeInput = link.getByRole('textbox', { name: 'Code', exact: true });
+  const openSync = async () => {
+    await statisticsTab.click();
+    await page.getByRole('button', { name: 'Sync game day', exact: true }).click();
+    await link.waitFor();
+  };
+  const pointFor = name => page.getByRole('button', { name: `Add point to ${name} — Home`, exact: true });
   await page.getByRole('button',{name:'Play independently',exact:true}).click();await saved();
   assert.equal(await page.getByRole('button',{name:'Use game-day code',exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'Play independently',exact:true}).count(),0);
   assert.equal(await page.getByText('Independent match. Edit names or start scoring whenever you are ready.',{exact:true}).count(),0);
   assert.equal(await page.evaluate(()=>new Promise(resolve=>{const request=indexedDB.open('volleyball-scoreboard');request.onsuccess=()=>{const db=request.result;const tx=db.transaction('activeMatches');const stored=tx.objectStore('activeMatches').get('current');tx.oncomplete=()=>{db.close();resolve(Boolean(stored.result.state.dayContext));};};})),false);
-  await page.reload();await saved();
-  await loadPregameLineup();
+  await openSync();
+  await codeInput.fill('invalid-code');
+  await checkCode.click();
+  await link.getByText('Code is invalid or revoked.', { exact: true }).waitFor();
+  assert.equal(await loadLineup.isDisabled(), true);
+  await codeInput.fill(code);
+  await checkCode.click();
+  await link.getByText('Court test · 2026-11-07', { exact: true }).waitFor();
+  await link.getByText(/^Home: Person 1, Person 2/).waitFor();
+  failCodeLookup = true;
+  await checkCode.click();
+  await link.getByRole('alert').waitFor();
+  assert.equal(await loadLineup.isDisabled(), true);
+  assert.equal(await link.getByText('Court test · 2026-11-07', { exact: true }).count(), 0);
+  await link.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await gameTab.click();
+  await page.getByRole('button', { name: 'Add point to Operator edit — Team 1', exact: true }).waitFor();
+  failCodeLookup = false;
+  await openSync();
+  await codeInput.fill(code);
+  await checkCode.click();
+  await loadLineup.click();
+  await pointFor('Person 6').waitFor();
+  await saved();
+
+  // Model a new lineup version saved by an administrator with the same code.
+  lineup = { ...lineup, A: { ...lineup.A, players: [...people.slice(0, 5), people[12]] } };
+  day = { ...day, lineup_version: 2 };
+  await page.reload(); await saved();
+  await pointFor('Person 6').waitFor();
+  await openSync();
+  assert.equal(await codeInput.inputValue(), code);
+  await checkCode.click();
+  await link.getByText('Lineup version 2', { exact: true }).waitFor();
+  await link.getByText(/^Home: .*Person 13$/).waitFor();
+  await link.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await gameTab.click();
+  await pointFor('Person 6').waitFor();
+  await openSync();
+  await checkCode.click();
+  await loadLineup.click();
+  await pointFor('Person 13').waitFor();
+  await saved();
+
+  validCode = 'replacement-game-code';
+  await openSync();
+  assert.equal(await codeInput.inputValue(), code);
+  await checkCode.click();
+  await link.getByText('Code is invalid or revoked.', { exact: true }).waitFor();
+  await codeInput.fill(validCode);
+  await checkCode.click();
+  await loadLineup.click();
+  await saved();
   await page.evaluate(()=>localStorage.setItem('qaOffline','true'));await page.reload();await saved();
   assert.equal(await page.locator('[aria-label="Match setup"]').count(),0);
   await page.getByRole('button',{name:'Add point to Person 1 — Home',exact:true}).waitFor();
@@ -98,6 +156,17 @@ try {
   await page.screenshot({path:'artifacts/court-browser/pregame-mobile.png'});
   await page.evaluate(()=>localStorage.setItem('qaOffline','false'));
   await page.getByRole('button',{name:'Add point to Person 1 — Home',exact:true}).click();await saved();
+  const scoreBeforeSync = await page.locator('.score-panels').innerText();
+  await openSync();
+  assert.equal(await codeInput.inputValue(), validCode);
+  await checkCode.click();
+  await link.getByText('Save or finish the current match before loading a lineup.', { exact: true }).waitFor();
+  await link.getByText('Lineup version 2', { exact: true }).waitFor();
+  assert.equal(await loadLineup.isDisabled(), true);
+  await link.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await gameTab.click();
+  await pointFor('Person 13').waitFor();
+  assert.equal(await page.locator('.score-panels').innerText(), scoreBeforeSync);
   assert.equal(await page.getByRole('button',{name:'Change game-day code',exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'Play independently',exact:true}).count(),0);
   await page.getByRole('button',{name:'Edit names',exact:true}).click();assert.equal(await edit.getByRole('button',{name:'Load lineup',exact:true}).isDisabled(),true);await edit.getByLabel('Player 1',{exact:true}).first().fill('Substitute');await edit.getByRole('button',{name:'Save',exact:true}).click();await saved();
@@ -137,6 +206,10 @@ try {
     else await saved();
   }
   await page.getByRole('tab',{name:'Statistics',exact:true}).click();
+  await page.getByRole('button', { name: 'Sync game day', exact: true }).click();
+  await link.getByText('Save or finish the current match before loading a lineup.', { exact: true }).waitFor();
+  assert.equal(await loadLineup.isDisabled(), true);
+  await link.getByRole('button', { name: 'Cancel', exact: true }).click();
   assert.equal(await page.getByRole('progressbar',{name:'Points for Substitute — Home',exact:true}).getAttribute('aria-valuetext'),'2 points');
   assert.equal(await page.getByRole('list',{name:'Top 3 players',exact:true}).getByRole('listitem').count(),1);
   await page.evaluate(() => { localStorage.setItem('qaOffline','true'); window.dispatchEvent(new Event('offline')); });await page.getByRole('button',{name:'Save match',exact:true}).click();const save=page.getByRole('dialog',{name:'Save match?',exact:true});assert.equal(await save.getByRole('button',{name:'Save & sync',exact:true}).count(),0);await save.getByRole('button',{name:'Save locally',exact:true}).click();await saved();assert.equal(uploads,0);

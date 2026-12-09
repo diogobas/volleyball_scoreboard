@@ -64,6 +64,7 @@ const ScoreboardContent = ({ database, initialState }: ScoreboardContentProps) =
     await match.loadLineup(context);
     savedMatches.setSyncNotice('');
     setLineupOpen(false);
+    setTab(0);
     scrollToCourt();
   };
 
@@ -111,6 +112,7 @@ const ScoreboardContent = ({ database, initialState }: ScoreboardContentProps) =
         onAction={match.dispatch}
         onCloseSet={() => setConfirmation('closeSet')}
         onEdit={() => setEditing(true)}
+        onSyncGameDay={() => setLineupOpen(true)}
         onSaveMatch={() => {
           match.clearCloseFeedback();
           setConfirmation('closeMatch');
@@ -127,6 +129,10 @@ const ScoreboardContent = ({ database, initialState }: ScoreboardContentProps) =
       {lineupOpen && (
         <DayCodeDialog
           confirmLabel="Load lineup"
+          initialCode={state.dayContext?.code}
+          confirmBlockedReason={
+            matchStarted ? 'Save or finish the current match before loading a lineup.' : undefined
+          }
           onClose={() => setLineupOpen(false)}
           onConfirm={loadLineup}
         />

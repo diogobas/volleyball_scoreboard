@@ -190,7 +190,7 @@ input {
   padding: 8px 12px;
 }
 .actions--stats {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .actions .MuiButton-root {
   min-height: 44px;
