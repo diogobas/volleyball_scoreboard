@@ -20,39 +20,45 @@ export interface DayCodeDialogProps {
   onClose: () => void;
   onConfirm: (context: DayContext) => void | Promise<void>;
   confirmLabel?: string;
+  initialCode?: string;
+  confirmBlockedReason?: string;
 }
 
 export const DayCodeDialog = ({
   onClose,
   onConfirm,
   confirmLabel = 'Use this day',
+  initialCode = '',
+  confirmBlockedReason,
 }: DayCodeDialogProps) => {
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(initialCode);
   const [preview, setPreview] = useState<DayContext | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<'checking' | 'applying' | null>(null);
   const [error, setError] = useState('');
   const load = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setBusy(true);
+    if (pending || !code.trim()) return;
+    setPending('checking');
     setError('');
+    setPreview(null);
     try {
       setPreview(await redeemDayCode(code));
     } catch (failure) {
-      setError(errorMessage(failure));
+      setError(errorMessage(failure) || 'The code could not be checked. Please retry.');
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
   const confirm = async () => {
-    if (busy || !preview) return;
-    setBusy(true);
+    if (pending || !preview || confirmBlockedReason) return;
+    setPending('applying');
     setError('');
     try {
       await onConfirm(preview);
     } catch (failure) {
       setError(errorMessage(failure) || 'The lineup could not be saved. Please retry.');
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
   return (
@@ -61,7 +67,7 @@ export const DayCodeDialog = ({
       fullWidth
       maxWidth="sm"
       onClose={() => {
-        if (!busy) onClose();
+        if (pending !== 'applying') onClose();
       }}
       aria-labelledby="day-code-title"
     >
@@ -78,17 +84,19 @@ export const DayCodeDialog = ({
             helperText="Letters can be uppercase or lowercase."
             required
             value={code}
-            disabled={busy}
+            disabled={Boolean(pending)}
             onChange={(event) => {
               setCode(event.target.value);
               setPreview(null);
+              setError('');
             }}
             autoComplete="off"
             slotProps={{ htmlInput: { autoCapitalize: 'characters', spellCheck: false } }}
           />
-          <Button type="submit" disabled={busy || !code.trim()}>
-            Check code
+          <Button type="submit" disabled={Boolean(pending) || !code.trim()}>
+            {pending === 'checking' ? 'Checking code…' : 'Check code'}
           </Button>
+          {confirmBlockedReason && <Alert severity="info">{confirmBlockedReason}</Alert>}
           {error && <Alert severity="warning">{error}</Alert>}
           {preview && (
             <>
@@ -107,11 +115,15 @@ export const DayCodeDialog = ({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button disabled={busy} onClick={onClose}>
+        <Button disabled={pending === 'applying'} onClick={onClose}>
           Cancel
         </Button>
-        <Button variant="contained" disabled={busy || !preview} onClick={confirm}>
-          {busy ? 'Please wait…' : confirmLabel}
+        <Button
+          variant="contained"
+          disabled={Boolean(pending || !preview || confirmBlockedReason)}
+          onClick={confirm}
+        >
+          {pending === 'applying' ? 'Please wait…' : confirmLabel}
         </Button>
       </DialogActions>
     </Dialog>

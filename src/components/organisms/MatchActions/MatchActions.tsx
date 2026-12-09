@@ -15,6 +15,7 @@ export interface MatchActionsProps {
   onAction: (action: MatchAction) => void;
   onCloseSet: () => void;
   onEdit: () => void;
+  onSyncGameDay: () => void;
   onSaveMatch: () => void;
   onSavedMatches: () => void;
 }
@@ -27,6 +28,7 @@ export const MatchActions = ({
   onAction,
   onCloseSet,
   onEdit,
+  onSyncGameDay,
   onSaveMatch,
   onSavedMatches,
 }: MatchActionsProps) => {
@@ -104,6 +106,9 @@ export const MatchActions = ({
               onClick={onSavedMatches}
             >
               Saved matches ({pendingCount})
+            </Button>
+            <Button variant="outlined" color="inherit" size="small" onClick={onSyncGameDay}>
+              Sync game day
             </Button>
           </>
         )}
