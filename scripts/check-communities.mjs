@@ -10,6 +10,19 @@ const groups = [
 const registries = new Map(groups.map(group => [group.id, []]));
 const sourcePerson = { id: '33333333-3333-4333-8333-333333333333', name: 'Alex Montreal', sex: 'male', preferred_positions: ['MB', 'O'], community_person_id: '44444444-4444-4444-8444-444444444444', category: 'regular', version: 1 };
 registries.set(groups[0].id, [sourcePerson]);
+const mergeMemberships = groups.map((group, index) => ({
+  player_id: index ? 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' : sourcePerson.id,
+  person_id: index ? 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' : sourcePerson.community_person_id,
+  name: index ? 'Alex M.' : sourcePerson.name,
+  display_id: index ? 'P-46' : 'P-16',
+  category: index ? 'sub' : 'regular',
+  group_id: group.id,
+  group_name: group.name,
+  group_display_id: group.display_id,
+  version: 1,
+  deleted_at: null,
+}));
+let mergeConfirmed = false;
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   await mkdir('artifacts/communities', { recursive: true });
@@ -47,6 +60,25 @@ try {
       else if (name === 'list_community_players') {
         assert.equal(role, 'owner'); assert.equal(args.p_community_id, community.id);
         json = { total: 1, page: 1, page_size: 25, players: [{ id: sourcePerson.community_person_id, name: sourcePerson.name, groups: [{ id: groups[0].id, name: groups[0].name }] }] };
+      }
+      else if (name === 'search_community_player_memberships') {
+        assert.equal(role, 'owner');
+        assert.equal(args.p_community_id, community.id);
+        json = mergeMemberships.filter(p => p.display_id === args.p_query || p.name.includes(args.p_query));
+        if (mergeConfirmed) json = json.map(p => ({ ...p, person_id: sourcePerson.community_person_id }));
+      }
+      else if (name === 'preview_community_player_merge' || name === 'confirm_community_player_merge') {
+        assert.equal(role, 'owner');
+        assert.equal(args.p_community_id, community.id);
+        assert.equal(args.p_kept_person_id, mergeMemberships[0].person_id);
+        assert.equal(args.p_source_person_id, mergeMemberships[1].person_id);
+        json = { kept_person_id: args.p_kept_person_id, source_person_id: args.p_source_person_id,
+          memberships: mergeMemberships, conflicts: [], already_merged: false };
+        if (name === 'confirm_community_player_merge') {
+          assert.deepEqual(args.p_preview, json);
+          mergeConfirmed = true;
+          json.already_merged = true;
+        }
       }
       else if (name === 'import_community_players') {
         assert.equal(role, 'owner'); assert.deepEqual(args.p_person_ids, [sourcePerson.community_person_id]);
@@ -114,6 +146,25 @@ try {
   await page.getByRole('button', { name: 'Back to my groups', exact: true }).click();
   await communityNav.waitFor();
   await page.getByRole('button', { name: 'Back to my communities', exact: true }).waitFor();
+  await communityNav.getByRole('tab', { name: 'Players', exact: true }).click();
+  const search = page.getByRole('textbox', { name: 'Player name or ID' });
+  await search.fill('P-16');
+  await search.press('Enter');
+  await page.getByRole('button', { name: 'Select P-16', exact: true }).click();
+  await search.fill('P-46');
+  await search.press('Enter');
+  await page.getByRole('button', { name: 'Select P-46', exact: true }).click();
+  await page.getByRole('radio', { name: /P-16/ }).check();
+  const review = page.getByRole('button', { name: 'Review merge', exact: true });
+  await review.click();
+  const mergeDialog = page.getByRole('dialog', { name: 'Review community player merge' });
+  await mergeDialog.getByText(/Alex M\. · Thursday Montreal · P-46 · Sub/).waitFor();
+  await mergeDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.equal(mergeConfirmed, false);
+  await review.click();
+  await mergeDialog.getByRole('button', { name: 'Confirm merge', exact: true }).click();
+  await page.getByText('Player memberships were linked.', { exact: true }).waitFor();
+  assert.equal(mergeConfirmed, true);
   const regular = await newPage('group');
   await regular.page.goto(`${baseUrl}/#/admin`);
   await regular.page.getByRole('textbox', { name: 'Email', exact: true }).fill(regular.user.email);
@@ -131,7 +182,8 @@ try {
   await regular.page.getByRole('tablist', { name: 'Workspace sections' }).getByRole('tab', { name: 'My communities', exact: true }).click();
   await regular.page.getByText('You do not administer a community yet.', { exact: true }).waitFor();
   assert.equal(await regular.page.getByRole('button', { name: 'Manage community', exact: true }).count(), 0);
+  assert.equal(await regular.page.getByRole('heading', { name: 'Merge community players' }).count(), 0);
   assert.deepEqual(errors, []);
   assert.ok(!calls.some(call => ['groups', 'communities', 'players'].includes(call.name)), 'No global table queries');
-  console.log('PASS: private directory, scoped public community/group links, community access, group creation, player reuse and restricted group administration.');
+  console.log('PASS: private directory, scoped public community/group links, community access, group creation, player reuse, player merge review and restricted group administration.');
 } finally { await browser.close(); }

@@ -47,6 +47,9 @@ export interface RpcResults {
   list_group_admins: Models.Administrator[];
   list_community_admins: Models.Administrator[];
   list_community_players: Models.CommunityPlayers;
+  search_community_player_memberships: Models.CommunityPlayerMembership[];
+  preview_community_player_merge: Models.CommunityPlayerMergePreview;
+  confirm_community_player_merge: Models.CommunityPlayerMergePreview;
   get_group_registry: Models.PlayerRegistrySnapshot;
   sync_group_player: Models.PlayerSyncResponse;
   public_group_info: Models.Group;
@@ -55,6 +58,7 @@ export interface RpcResults {
   public_group_period_summary: Models.PublicGroupSummary;
   public_group_season_summary: Models.SeasonGroupSummary;
   public_player_season_profile: Models.SeasonPlayerProfile;
+  public_community_player_season_profile: Models.SeasonPlayerProfile;
   list_group_season_matches: Models.SeasonMatchList;
   preview_group_season: { retroactive: boolean; match_count: number };
   start_group_season: { id: string };
@@ -78,6 +82,8 @@ export interface RpcResults {
   get_historical_match: { payload: Models.HistoricalPayload; version: number };
   save_historical_match: { id: string; version: number };
   save_group_player_profile: Models.RegisteredPlayer;
+  get_community_player_profile_for_edit: Models.CommunityProfileForEdit | null;
+  save_community_player_profile_fields: unknown;
 }
 
 export const requestRpc = <K extends keyof RpcResults & string>(

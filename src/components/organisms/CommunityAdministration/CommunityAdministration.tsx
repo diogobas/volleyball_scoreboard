@@ -21,6 +21,7 @@ import { remoteCommunities } from '../../../remote/communities';
 import { AdministrationPageHeader } from '../../molecules/AdministrationPageHeader';
 import { SectionNavigation } from '../../molecules/SectionNavigation';
 import { GroupAdministration } from '../GroupAdministration';
+import { CommunityPlayerMerge } from './CommunityPlayerMerge';
 
 export const CommunityAdministration = ({
   client,
@@ -82,6 +83,7 @@ export const CommunityAdministration = ({
           label="Community sections"
           sections={[
             { id: 'groups', label: 'Groups' },
+            { id: 'players', label: 'Players' },
             { id: 'access', label: 'Community access' },
           ]}
         />
@@ -120,6 +122,14 @@ export const CommunityAdministration = ({
               communities={communities}
               community={selected}
               onSelectionChange={setGroupSelected}
+            />
+          ) : view === 'players' ? (
+            <CommunityPlayerMerge
+              key={selected.id}
+              client={client}
+              communityId={selected.id}
+              busy={busy}
+              setBusy={setBusy}
             />
           ) : (
             <Stack spacing={2}>

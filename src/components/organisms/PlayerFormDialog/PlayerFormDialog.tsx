@@ -2,25 +2,20 @@ import {
   Alert,
   Box,
   Button,
-  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControl,
-  FormControlLabel,
-  FormGroup,
-  FormLabel,
   Stack,
   TextField,
 } from '@mui/material';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useId, useRef, useState } from 'react';
 import { errorMessage } from '../../../game/errors';
-import { playerPositions, playerSexes } from '../../../game/playerProfile';
 import { createLocalId } from '../../../game/storage';
 import { dayRpc } from '../../../remote/gameDays';
 import type * as Models from '../../../remote/models';
+import { PlayerProfileFields } from '../../molecules/PlayerProfileFields/PlayerProfileFields';
 export type PlayerDraft = Pick<Models.RegisteredPlayer, 'id' | 'name'> &
   Partial<Models.RegisteredPlayer>;
 export type PlayerFormDialogProps = {
@@ -113,49 +108,15 @@ export const PlayerFormDialog = ({
               <option value="regular">Regular</option>
               <option value="sub">Sub</option>
             </TextField>
-            <TextField
-              select
-              label="Sex"
-              value={draft.sex ?? ''}
+            <PlayerProfileFields
+              sex={draft.sex}
+              positions={draft.preferred_positions ?? []}
               disabled={busy}
-              slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
-              onChange={(event) =>
-                setDraft((previous) => ({ ...previous, sex: event.target.value || null }))
+              onSexChange={(sex) => setDraft((previous) => ({ ...previous, sex }))}
+              onPositionsChange={(preferred_positions) =>
+                setDraft((previous) => ({ ...previous, preferred_positions }))
               }
-            >
-              <option value="">Not specified</option>
-              {playerSexes.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </TextField>
-            <FormControl component="fieldset" disabled={busy}>
-              <FormLabel component="legend">Preferred positions</FormLabel>
-              <FormGroup>
-                {playerPositions.map((position) => (
-                  <FormControlLabel
-                    key={position.id}
-                    label={position.label}
-                    control={
-                      <Checkbox
-                        checked={(draft.preferred_positions ?? []).includes(position.id)}
-                        onChange={(_, checked) =>
-                          setDraft((previous) => ({
-                            ...previous,
-                            preferred_positions: checked
-                              ? [...(previous.preferred_positions ?? []), position.id]
-                              : (previous.preferred_positions ?? []).filter(
-                                  (code) => code !== position.id,
-                                ),
-                          }))
-                        }
-                      />
-                    }
-                  />
-                ))}
-              </FormGroup>
-            </FormControl>
+            />
           </Stack>
         </DialogContent>
         <DialogActions>

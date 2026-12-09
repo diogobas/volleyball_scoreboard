@@ -42,6 +42,17 @@ export const publicPlayerHref = (
   );
 };
 
+export const publicCommunityPlayerHref = (
+  communityId: string,
+  playerId: string,
+  groupId: string,
+  options: GroupHrefOptions = {},
+) =>
+  publicGroupHref(groupId, { ...options, matchId: null, view: 'overview' }).replace(
+    `#/groups/${groupId}`,
+    `#/communities/${communityId}/players/${playerId}/groups/${groupId}`,
+  );
+
 export const publicCommunityHref = (id: string) => {
   return `#/communities/${id}`;
 };
@@ -61,7 +72,17 @@ export const readRoute = (hash = '', defaultView = 'app'): AppRoute => {
         ? community[1].toUpperCase()
         : community[1].toLowerCase(),
     };
-  const parts = /^\/groups\/([^/]+)(?:\/(matches|players)\/([^/]+))?$/.exec(path);
+  const communityPlayer = /^\/communities\/([^/]+)\/players\/([^/]+)\/groups\/([^/]+)$/.exec(path);
+  if (
+    communityPlayer &&
+    (!communityReference.test(communityPlayer[1]) ||
+      !playerReference.test(communityPlayer[2]) ||
+      !groupReference.test(communityPlayer[3]))
+  )
+    return { kind: 'missing' };
+  const parts = communityPlayer
+    ? [path, communityPlayer[3], 'players', communityPlayer[2]]
+    : /^\/groups\/([^/]+)(?:\/(matches|players)\/([^/]+))?$/.exec(path);
   if (
     !parts ||
     (!uuid.test(parts[1]) && !groupReference.test(parts[1])) ||
@@ -104,6 +125,7 @@ export const readRoute = (hash = '', defaultView = 'app'): AppRoute => {
       ...common,
       kind: 'player',
       matchId: null,
+      ...(communityPlayer ? { communityId: communityPlayer[1].toUpperCase() } : {}),
       playerId: playerReference.test(parts[3]) ? parts[3].toUpperCase() : parts[3].toLowerCase(),
     };
   if (parts[2] === 'matches') return { ...common, kind: 'match', matchId: parts[3].toLowerCase() };

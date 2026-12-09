@@ -1,3 +1,4 @@
+import type { CommunityPlayerMergePreview } from './models';
 import type { RpcClient, RpcResults } from './transport';
 import { requestRpc } from './transport';
 export const remoteCommunities = (client: RpcClient) => {
@@ -20,6 +21,21 @@ export const remoteCommunities = (client: RpcClient) => {
       rpc('revoke_community_admin', { p_community_id: id, p_user_id: userId }),
     players: (id: string, query = '', page = 1) =>
       rpc('list_community_players', { p_community_id: id, p_query: query, p_page: page }),
+    searchMemberships: (id: string, query: string) =>
+      rpc('search_community_player_memberships', { p_community_id: id, p_query: query.trim() }),
+    previewMerge: (id: string, keptPersonId: string, sourcePersonId: string) =>
+      rpc('preview_community_player_merge', {
+        p_community_id: id,
+        p_kept_person_id: keptPersonId,
+        p_source_person_id: sourcePersonId,
+      }),
+    confirmMerge: (id: string, preview: CommunityPlayerMergePreview) =>
+      rpc('confirm_community_player_merge', {
+        p_community_id: id,
+        p_kept_person_id: preview.kept_person_id,
+        p_source_person_id: preview.source_person_id,
+        p_preview: preview,
+      }),
     importPlayers: (groupId: string, ids: string[], category: string) =>
       rpc('import_community_players', {
         p_group_id: groupId,

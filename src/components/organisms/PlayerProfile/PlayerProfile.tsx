@@ -1,7 +1,11 @@
 import { Alert, Box, Button, Chip, Paper, Stack, Typography } from '@mui/material';
 import { positionLabel, sexLabel } from '../../../game/playerProfile';
 import { percentage, pointAverage } from '../../../game/playerRates';
-import { publicGroupHref, publicPlayerHref } from '../../../public/routes';
+import {
+  publicCommunityPlayerHref,
+  publicGroupHref,
+  publicPlayerHref,
+} from '../../../public/routes';
 import type { GroupHrefOptions, GroupRoute } from '../../../public/routeTypes';
 import type * as Models from '../../../remote/models';
 import { ListPagination } from '../../molecules/ListPagination';
@@ -28,12 +32,23 @@ const resultLabels = {
 export const PlayerProfile = ({ data, route, loading, refresh }: PlayerProfileProps) => {
   const { player, statistics: stats, catalog } = data;
   const seasonId = catalog.selection?.id;
-  const href = (options: GroupHrefOptions) =>
-    publicPlayerHref(route.groupId, route.playerId, {
+  const communityId = data.group.community?.display_id;
+  const communityPlayerId = data.community_player_ref;
+  const href = (options: GroupHrefOptions) => {
+    const filters = {
       seasonId,
       pageSize: data.page_size,
       ...options,
-    });
+    };
+    return communityId && communityPlayerId
+      ? publicCommunityPlayerHref(
+          communityId,
+          communityPlayerId,
+          data.group.display_id ?? route.groupId,
+          filters,
+        )
+      : publicPlayerHref(route.groupId, route.playerId, filters);
+  };
   const navigate = (options: GroupHrefOptions) => {
     window.location.hash = href(options).slice(1);
   };
@@ -45,7 +60,7 @@ export const PlayerProfile = ({ data, route, loading, refresh }: PlayerProfilePr
         </Typography>
         <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
           <Typography variant="body2" color="text.secondary">
-            {player.display_id}
+            {communityPlayerId ?? player.display_id}
           </Typography>
           <Chip
             size="small"
@@ -55,6 +70,31 @@ export const PlayerProfile = ({ data, route, loading, refresh }: PlayerProfilePr
           {player.removed && <Chip size="small" label="Removed from registry" variant="outlined" />}
         </Stack>
       </Stack>
+      {!!data.linked_groups?.length && (
+        <Stack spacing={1}>
+          <Typography component="h2" variant="h6">
+            Results in other groups
+          </Typography>
+          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
+            {data.linked_groups.map((group) => (
+              <Button
+                key={group.group_id}
+                component="a"
+                variant="outlined"
+                href={
+                  communityId && communityPlayerId
+                    ? publicCommunityPlayerHref(communityId, communityPlayerId, group.group_id, {
+                        seasonId: catalog.selection?.kind === 'annual' ? seasonId : undefined,
+                      })
+                    : publicPlayerHref(group.group_id, group.player_id)
+                }
+              >
+                {group.group_name}
+              </Button>
+            ))}
+          </Stack>
+        </Stack>
+      )}
       {!player.removed && (
         <PlayerProfileEdit groupId={data.group.id} playerId={player.id} onSaved={refresh} />
       )}

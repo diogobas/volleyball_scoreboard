@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorMessage } from '../game/errors';
-import { requestedSeasonId } from '../public/routes';
+import { publicCommunityPlayerHref, requestedSeasonId } from '../public/routes';
 import type { PublicRoute } from '../public/routeTypes';
 import type {
   PublicCommunity,
@@ -33,11 +33,12 @@ const services: PublicResultsServices = {
 
 export const usePublicResults = (route: PublicRoute, dependencies = services) => {
   const groupId = 'groupId' in route ? route.groupId : undefined;
-  const communityId = route.kind === 'community' ? route.communityId : undefined;
+  const communityId = 'communityId' in route ? route.communityId : undefined;
   const matchId = route.kind === 'match' ? route.matchId : undefined;
   const playerId = route.kind === 'player' ? route.playerId : undefined;
-  const seasonId =
-    'season' in route ? requestedSeasonId(route.season, route.period, route.seasonId) : null;
+  const season = 'season' in route ? route.season : null;
+  const period = 'period' in route ? route.period : undefined;
+  const routeSeasonId = 'seasonId' in route ? route.seasonId : undefined;
   const page = 'page' in route ? route.page : undefined;
   const pageSize = 'pageSize' in route ? route.pageSize : undefined;
   const [data, setData] = useState<PublicResultsData | null>(null);
@@ -47,11 +48,14 @@ export const usePublicResults = (route: PublicRoute, dependencies = services) =>
   useEffect(() => {
     if (!['community', 'group', 'match', 'player'].includes(route.kind)) return;
     let active = true;
+    const requestedHash = window.location.hash;
+    const seasonId = requestedSeasonId(season, period, routeSeasonId);
     setLoading(true);
     setError('');
     const request =
       route.kind === 'player'
         ? dependencies.player(groupId!, playerId!, {
+            ...(communityId ? { communityId } : {}),
             seasonId,
             page,
             pageSize,
@@ -63,7 +67,28 @@ export const usePublicResults = (route: PublicRoute, dependencies = services) =>
             : dependencies.group(groupId!, { seasonId, page, pageSize });
     request
       .then((result) => {
-        if (active) setData(result);
+        if (!active) return;
+        setData(result);
+        if (
+          route.kind === 'player' &&
+          'statistics' in result &&
+          result.community_player_ref &&
+          result.group.community?.display_id &&
+          result.group.display_id &&
+          (communityId !== result.group.community.display_id ||
+            playerId !== result.community_player_ref ||
+            groupId !== result.group.display_id) &&
+          window.location.hash === requestedHash
+        ) {
+          window.location.replace(
+            publicCommunityPlayerHref(
+              result.group.community.display_id,
+              result.community_player_ref,
+              result.group.display_id,
+              { season, period, seasonId: routeSeasonId, page, pageSize },
+            ),
+          );
+        }
       })
       .catch((failure) => {
         if (active)
@@ -84,7 +109,9 @@ export const usePublicResults = (route: PublicRoute, dependencies = services) =>
     groupId,
     matchId,
     playerId,
-    seasonId,
+    season,
+    period,
+    routeSeasonId,
     page,
     pageSize,
     attempt,

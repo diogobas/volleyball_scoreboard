@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright-core');
 const baseUrl = process.env.BASE_URL ?? 'http://127.0.0.1:5173';
-const group = { id: '11111111-1111-4111-8111-111111111111', name: 'Public navigation test', display_id: 'G-1', time_zone: 'America/Toronto' };
+const community = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', display_id: 'C-1', name: 'Montreal', region: 'Montreal' };
+const group = { id: '11111111-1111-4111-8111-111111111111', name: 'Public navigation test', display_id: 'G-1', time_zone: 'America/Toronto', community };
+const linkedGroup = { ...group, id: '11111111-1111-4111-8111-111111111112', name: 'Fridays', display_id: 'G-2' };
 const defaultSeason = 'legacy:2026:fall';
 const seasonOptions = [
   { id: defaultSeason, name: 'Fall 2026', kind: 'legacy' },
@@ -32,6 +34,7 @@ const alexSetStats = season => {
 };
 let requests = 0;
 let failScorers = true;
+let communityPlayerUrls = false;
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   await mkdir('artifacts/public-navigation', { recursive: true });
@@ -43,7 +46,7 @@ try {
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS' };
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const args = request.postDataJSON(); const name = url.pathname.split('/').at(-1);
-    if (name === 'public_group_info') return route.fulfill({ headers, json: { id: group.id } });
+    if (name === 'public_group_info') return route.fulfill({ headers, json: { id: args.p_group_ref === linkedGroup.display_id ? linkedGroup.id : group.id } });
     if (name === 'public_group_season_summary') {
       requests++;
       const matches = allMatches;
@@ -52,11 +55,26 @@ try {
         players: [{ ...players[0], ...alexSetStats(args.p_season_id) }, ...players.slice(1)],
         matches: matches.slice((args.p_page-1)*25,args.p_page*25) } });
     }
-    if (name === 'public_player_season_profile') {
+    if (name === 'public_player_season_profile' || name === 'public_community_player_season_profile') {
+      const canonical = name === 'public_community_player_season_profile';
+      if (canonical) assert.equal(args.p_community_ref, 'C-1');
+      const identity = communityPlayerUrls ? { community_player_ref: 'P-1' } : {};
+      if (args.p_group_id === linkedGroup.id || args.p_group_ref === linkedGroup.display_id) {
+        assert.equal(args.p_player_ref, canonical ? 'P-1' : 'P-46');
+        return route.fulfill({ headers, json: { group: linkedGroup,
+          player: { id: players[1].id, display_id: 'P-46', name: 'Alex', category: 'sub', sex: 'female', preferred_positions: [], removed: false },
+          ...identity,
+          catalog: catalog(args.p_season_id), page: args.p_page, page_size: args.p_page_size,
+          statistics: { points: 12, matches: 1, wins: 1, days: 1, attendance_day_count: 1 },
+          match_count: 1, matches: [{ ...allMatches[0], player_points: 12, player_teams: ['A'], player_result: 'win' }],
+          linked_groups: [{ group_id: group.display_id, group_name: group.name, player_id: 'P-1' }] } });
+      }
       assert.equal(args.p_player_ref, 'P-1');
       const matches = args.p_season_id === 'legacy:2026:summer' ? [] : allMatches;
       return route.fulfill({ headers, json: { group, player: { id: players[0].id, display_id: 'P-1', name: 'Alex', category: 'regular', sex: 'female', preferred_positions: ['S', 'OH'], removed: false },
+        ...identity,
         catalog: catalog(args.p_season_id), page: args.p_page, page_size: args.p_page_size,
+        linked_groups: [{ group_id: linkedGroup.display_id, group_name: linkedGroup.name, player_id: 'P-46' }],
         statistics: { matches: matches.length, wins: matches.length ? 2 : 0, days: matches.length ? 2 : 0,
           attendance_day_count: matches.length ? 3 : 0, ...alexSetStats(args.p_season_id) },
         match_count: matches.length, matches: matches.slice((args.p_page - 1) * args.p_page_size, args.p_page * args.p_page_size).map(match => ({ ...match, player_points: 3, player_teams: ['A'], player_result: 'win' })) } });
@@ -287,6 +305,21 @@ try {
   await page.goto(`${baseUrl}/#/groups/G-1?season=2024&period=winter&view=matches`);
   await page.getByRole('heading', { name: 'Matches · Fall 2026', exact: true }).waitFor();
   assert.equal(await page.getByRole('option', { name: 'Winter 2024' }).count(), 0);
+
+  communityPlayerUrls = true;
+  await page.goto(`${baseUrl}/#/groups/G-2/players/P-46?seasonId=year%3A2026`);
+  await page.waitForURL('**/#/communities/C-1/players/P-1/groups/G-2?seasonId=year%3A2026');
+  await page.getByText('12 points · Win', { exact: true }).waitFor();
+  await page.getByText('P-1', { exact: true }).waitFor();
+  assert.equal(await page.getByText('P-46', { exact: true }).count(), 0);
+  await page.getByRole('link', { name: group.name, exact: true }).click();
+  await page.waitForURL('**/#/communities/C-1/players/P-1/groups/G-1?seasonId=year%3A2026');
+  await page.getByText('3 points · Win', { exact: true }).first().waitFor();
+  await page.getByRole('link', { name: 'Fridays', exact: true }).click();
+  await page.getByText('12 points · Win', { exact: true }).waitFor();
+  await page.reload();
+  await page.waitForURL('**/#/communities/C-1/players/P-1/groups/G-2?seasonId=year%3A2026');
+  await page.getByText('12 points · Win', { exact: true }).waitFor();
 
   await page.getByRole('link',{name:'Privacy policy',exact:true}).click();
   await page.getByRole('heading',{name:'Privacy Policy',exact:true}).waitFor();
