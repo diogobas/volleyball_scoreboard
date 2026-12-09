@@ -9,3 +9,7 @@ export const percentage = (part: number | null | undefined, total: number | null
     ? format.format(part / total)
     : '—';
 };
+
+const pointAverageFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
+export const pointAverage = (value: number | null) =>
+  typeof value === 'number' ? pointAverageFormat.format(value) : '—';

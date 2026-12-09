@@ -17,7 +17,19 @@ const allMatches = Array.from({ length: 26 }, (_, i) => ({
   started_at: '2025-11-07T23:00:00Z', closed_at: '2025-11-08T01:00:00Z',
   team_a_name: `Home ${i+1}`, team_b_name: 'Away', sets_a: 1, sets_b: 0, sets: [{ score_a: 25, score_b: 20 }],
 }));
-const players = [{ id: '33333333-3333-4333-8333-333333333333', display_id: 'P-1', name: 'Alex', category: 'regular', points: 20, matches: 4, wins: 2, days: 2 }];
+const players = [
+  { id: '33333333-3333-4333-8333-333333333333', display_id: 'P-1', name: 'Alex', category: 'regular', matches: 4, wins: 2, days: 2 },
+  { id: '33333333-3333-4333-8333-333333333334', display_id: 'P-2', name: 'Marina', category: 'regular', removed: true, points: 39, matches: 3, wins: 1, days: 2, sets_played: 0, points_per_set: null },
+  { id: '33333333-3333-4333-8333-333333333335', display_id: 'P-3', name: 'Dani', category: 'regular', points: 33, matches: 2, wins: 2, days: 1, sets_played: 13, points_per_set: 33 / 13 },
+  { id: '33333333-3333-4333-8333-333333333336', display_id: 'P-4', name: 'Bruna', category: 'sub', points: 0, matches: 1, wins: 0, days: 1, sets_played: 2, points_per_set: 0 },
+];
+const alexSetStats = season => {
+  switch (season) {
+    case 'legacy:2025:fall': return { points: 20, sets_played: 4, points_per_set: 1.5 };
+    case 'legacy:2026:summer': return { points: 0, sets_played: 0, points_per_set: null };
+    default: return { points: 45, sets_played: 10, points_per_set: 2.5 };
+  }
+};
 let requests = 0;
 let failScorers = true;
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -36,7 +48,8 @@ try {
       requests++;
       const matches = allMatches;
       return route.fulfill({ headers, json: { group, catalog: catalog(args.p_season_id), page: args.p_page, page_size: 25,
-        match_count: matches.length, participant_count: 1, attendance_day_count: 3, point_count: 20, fallback_dates: 0, players,
+        match_count: matches.length, participant_count: 4, attendance_day_count: 3, point_count: 20, fallback_dates: 0,
+        players: [{ ...players[0], ...alexSetStats(args.p_season_id) }, ...players.slice(1)],
         matches: matches.slice((args.p_page-1)*25,args.p_page*25) } });
     }
     if (name === 'public_player_season_profile') {
@@ -44,7 +57,8 @@ try {
       const matches = args.p_season_id === 'legacy:2026:summer' ? [] : allMatches;
       return route.fulfill({ headers, json: { group, player: { id: players[0].id, display_id: 'P-1', name: 'Alex', category: 'regular', sex: 'female', preferred_positions: ['S', 'OH'], removed: false },
         catalog: catalog(args.p_season_id), page: args.p_page, page_size: args.p_page_size,
-        statistics: { points: matches.length ? 20 : 0, matches: matches.length, wins: matches.length ? 2 : 0, days: matches.length ? 2 : 0, attendance_day_count: matches.length ? 3 : 0 },
+        statistics: { matches: matches.length, wins: matches.length ? 2 : 0, days: matches.length ? 2 : 0,
+          attendance_day_count: matches.length ? 3 : 0, ...alexSetStats(args.p_season_id) },
         match_count: matches.length, matches: matches.slice((args.p_page - 1) * args.p_page_size, args.p_page * args.p_page_size).map(match => ({ ...match, player_points: 3, player_teams: ['A'], player_result: 'win' })) } });
     }
     if (name === 'public_match_details') {
@@ -109,16 +123,73 @@ try {
   await nav().getByRole('tab', { name: 'Overview', exact: true }).click();
   await page.getByRole('link', { name: 'View players', exact: true }).click();
   await page.getByRole('table', { name: `Player statistics for season Fall 2026` }).waitFor();
-  await page.getByRole('table').getByText('Regular', { exact: true }).waitFor();
+  const playerTable = page.getByRole('table');
+  const playerRow = name => playerTable.getByRole('row').filter({
+    has: page.getByRole('link', { name, exact: true }),
+  });
+  await playerRow('Alex').getByText('Regular', { exact: true }).waitFor();
+  assert.match(await playerRow('Alex').getByRole('rowheader').textContent(), /^Alex\s*Regular$/);
+  assert.match(await playerRow('Bruna').getByRole('rowheader').textContent(), /^Bruna\s*Sub$/);
+  assert.match(await playerRow('Marina').getByRole('rowheader').textContent(), /^Marina\s*Regular$/);
   await page.getByRole('columnheader',{name:'Win rate',exact:true}).waitFor();
-  await page.getByRole('cell',{name:'50%',exact:true}).waitFor();
-  await page.getByRole('cell',{name:'2 / 3 · 66.7%',exact:true}).waitFor();
+  await playerRow('Alex').getByRole('cell',{name:'50%',exact:true}).waitFor();
+  await playerRow('Alex').getByRole('cell',{name:'2 / 3 · 66.7%',exact:true}).waitFor();
+  const pointsPerSet = playerTable.getByRole('columnheader', { name: 'Points per set', exact: true });
+  const sortByPointsPerSet = pointsPerSet.getByRole('button', { name: 'Points per set' });
+  const playerNames = () => playerTable.locator('tbody th a').allTextContents();
+  const setAverage = name => playerRow(name).getByRole('cell').first().textContent();
+  assert.deepEqual((await playerTable.getByRole('columnheader').allTextContents()).slice(0, 2), [
+    'Player', 'Points per set',
+  ]);
+  assert.equal(await pointsPerSet.getAttribute('aria-sort'), 'descending');
+  assert.deepEqual(await playerNames(), ['Dani', 'Alex', 'Bruna', 'Marina']);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await sortByPointsPerSet.focus();
+  await sortByPointsPerSet.press('Enter');
+  assert.equal(await pointsPerSet.getAttribute('aria-sort'), 'ascending');
+  assert.deepEqual(await playerNames(), ['Bruna', 'Alex', 'Dani', 'Marina']);
+  assert.equal(await setAverage('Alex'), '2.5');
+  assert.equal(await setAverage('Dani'), '2.5');
+  assert.equal(await setAverage('Bruna'), '0');
+  assert.equal(await setAverage('Marina'), '—');
+  await sortByPointsPerSet.click();
+  assert.equal(await pointsPerSet.getAttribute('aria-sort'), 'descending');
+  assert.deepEqual(await playerNames(), ['Dani', 'Alex', 'Bruna', 'Marina']);
+  const playerHeader = playerTable.getByRole('columnheader', { name: 'Player', exact: true });
+  assert.equal(await playerHeader.getByRole('button').count(), 0);
+  assert.equal(await playerHeader.getAttribute('aria-sort'), null);
+  const pointsHeader = playerTable.getByRole('columnheader', { name: 'Points', exact: true });
+  const inactiveIcon = pointsHeader.locator('.MuiTableSortLabel-icon');
+  assert.ok(await inactiveIcon.evaluate(icon => Number(getComputedStyle(icon).opacity) > 0));
+  const columnOrders = [
+    ['Points', ['Alex', 'Marina', 'Dani', 'Bruna'], ['Bruna', 'Dani', 'Marina', 'Alex']],
+    ['Matches', ['Alex', 'Marina', 'Dani', 'Bruna'], ['Bruna', 'Dani', 'Marina', 'Alex']],
+    ['Wins', ['Alex', 'Dani', 'Marina', 'Bruna'], ['Bruna', 'Marina', 'Alex', 'Dani']],
+    ['Win rate', ['Dani', 'Alex', 'Marina', 'Bruna'], ['Bruna', 'Marina', 'Alex', 'Dani']],
+    ['Attendance', ['Alex', 'Marina', 'Dani', 'Bruna'], ['Dani', 'Bruna', 'Alex', 'Marina']],
+  ];
+  for (const [label, firstOrder, secondOrder] of columnOrders) {
+    const header = playerTable.getByRole('columnheader', { name: label, exact: true });
+    const button = header.getByRole('button', { name: label, exact: true });
+    await button.click();
+    assert.equal(await header.getAttribute('aria-sort'), 'descending');
+    assert.equal(await playerTable.locator('th[aria-sort]').count(), 1);
+    assert.deepEqual(await playerNames(), firstOrder);
+    await button.click();
+    assert.equal(await header.getAttribute('aria-sort'), 'ascending');
+    assert.deepEqual(await playerNames(), secondOrder);
+  }
+  await sortByPointsPerSet.click();
+  assert.equal(await playerTable.evaluate(table => table.parentElement.scrollWidth > table.parentElement.clientWidth), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({path:'artifacts/public-navigation/player-rates-mobile.png',fullPage:true});
   await selected('Players'); assert.equal(requests, initialRequests);
   assert.equal(await page.getByRole('link', { name: 'View match', exact: true }).count(), 0);
   await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption('legacy:2025:fall');
   await page.getByRole('table', { name: `Player statistics for season Fall 2025` }).waitFor(); await selected('Players');
+  const fallAverage = await setAverage('Alex');
+  assert.equal(fallAverage, '1.5');
   await page.getByRole('table').getByRole('link', { name: 'Alex', exact: true }).click();
   await page.getByRole('heading', { name: 'Alex', exact: true }).waitFor();
   await page.getByText('Regular', { exact: true }).waitFor();
@@ -129,6 +200,10 @@ try {
   await page.getByRole('heading', { name: `Statistics · Fall 2025`, exact: true }).waitFor();
   await page.getByRole('heading', { name: 'Match history', exact: true }).waitFor();
   await page.getByText('2 / 3 · 66.7%', { exact: true }).waitFor();
+  const statistic = label => page.getByText(label, { exact: true }).locator('..').locator('p').last().textContent();
+  assert.equal(await statistic('Points per match'), '0.8');
+  assert.equal(await statistic('Points per set'), fallAverage);
+  assert.equal(await statistic('Sets played'), '4');
   await page.getByRole('link', { name: 'Go to next page', exact: true }).click();
   await page.getByText('Page 2 of 6', { exact: true }).waitFor();
   await page.reload();
@@ -145,6 +220,8 @@ try {
   await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption('legacy:2026:summer');
   await page.getByRole('heading', { name: 'Statistics · Summer 2026', exact: true }).waitFor();
   await page.getByText('No recorded participation in this period.', { exact: true }).waitFor();
+  assert.equal(await statistic('Points per set'), '—');
+  assert.equal(await statistic('Sets played'), '0');
   await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption(defaultSeason);
   await page.getByRole('heading', { name: `Statistics · Fall 2026`, exact: true }).waitFor();
   await page.getByRole('combobox', { name: 'Season', exact: true }).selectOption('legacy:2025:fall');
