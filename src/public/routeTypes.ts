@@ -21,7 +21,7 @@ export type GroupRoute = GroupRouteBase &
   (
     | { kind: 'group'; matchId: null }
     | { kind: 'match'; matchId: string }
-    | { kind: 'player'; playerId: string; matchId: null }
+    | { kind: 'player'; playerId: string; matchId: null; communityId?: string }
   );
 export type PublicRoute =
   | GroupRoute

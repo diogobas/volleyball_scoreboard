@@ -33,6 +33,7 @@ try {
   const user = { id: '33333333-3333-4333-8333-333333333333', email: 'admin@example.test', aud: 'authenticated', role: 'authenticated' };
   const preferredPositions = [['S', 'O'], ['S'], ['OH'], ['MB'], ['MB'], ['O'], ['S'], ['MB'], ['MB'], ['O'], ['O'], [], []];
   let registryPlayers = ['Anderson','Carlos','Chicó','Diogo','Diego','Geraldo','Jota','KJ','Gaëtan','Phillip','Omer','Kaue','Dimitri'].map((name, index) => ({ id: `player-${index}`, group_id: group.id, name, display_id: `P-${index+1}`, category: 'regular', preferred_positions: preferredPositions[index], version: 1 }));
+  let communityProfile = null;
   const days = Array.from({ length: 7 }, (_, i) => ({ id: `day-${i}`, play_date: `2026-11-${String(8-i).padStart(2, '0')}`, state: i === 6 ? 'closed' : 'open', pending: 0, version: 1, lineup_version: 1, match_count: i === 5 ? 1 : 0, published_count: i === 5 ? 1 : 0, team_a_name: 'Home', team_b_name: 'Away' }));
   const dayLineups = new Map(); const matchDrafts = new Map(); const historicalMatches = new Map();
   const dayCodes = new Map([['day-5', { status: 'legacy' }]]);
@@ -58,10 +59,23 @@ try {
     else if (name === 'public_group_info') json = group;
     else if (name === 'public_player_season_profile') {
       const player = registryPlayers.find(player => player.id === args.p_player_ref || player.display_id === args.p_player_ref);
-      json = { group, player, catalog: catalog(args.p_season_id), page: args.p_page, page_size: args.p_page_size, match_count: 0, matches: [], statistics: { points: 0, matches: 0, wins: 0, days: 0, attendance_day_count: 0 } };
+      json = { group, player: { ...player, ...communityProfile?.shared }, catalog: catalog(args.p_season_id), page: args.p_page, page_size: args.p_page_size, match_count: 0, matches: [], statistics: { points: 0, matches: 0, wins: 0, days: 0, attendance_day_count: 0 } };
     }
     else if (name === 'list_group_admins') json = [{ user_id: user.id, email: user.email }];
-    else if (name === 'get_group_registry') json = { group, players: registryPlayers, deleted_player_ids: [] };
+    else if (name === 'get_group_registry') json = {
+      group: communityProfile ? { ...group, community_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } : group,
+      players: registryPlayers,
+      deleted_player_ids: [],
+    };
+    else if (name === 'get_community_player_profile_for_edit') json = communityProfile;
+    else if (name === 'save_community_player_profile_fields') {
+      assert.deepEqual(args.p_expected, communityProfile);
+      assert.equal(args.p_group_id, group.id);
+      assert.equal(args.p_player_id, registryPlayers.find(player => player.name === 'Visitor Updated').id);
+      assert.deepEqual(args.p_changes, { sex: 'other', preferred_positions: ['LB'] });
+      communityProfile = { ...communityProfile, version: communityProfile.version + 1, shared: args.p_changes };
+      json = null;
+    }
     else if (name === 'save_group_player_profile') {
       const previous = registryPlayers.find(player => player.id === args.p_player_id);
       if (registryPlayers.some(player => player.id !== args.p_player_id && player.name.toLowerCase() === args.p_name.toLowerCase())) return route.fulfill({ status: 409, headers, json: { code: '23505', message: 'A player with this name already exists in this group.' } });
@@ -259,6 +273,25 @@ try {
   await editForm.getByRole('combobox', { name: 'Player category' }).selectOption({ label: 'Regular' });
   await editForm.getByRole('button', { name: 'Save player', exact: true }).click();
   await profilePage.getByRole('heading', { name: 'Visitor Updated', exact: true }).waitFor();
+  communityProfile = { version: 1, shared: {}, memberships: [
+    { player_id: registryPlayers.find(player => player.name === 'Visitor Updated').id, group_name: group.name, sex: 'female', preferred_positions: ['S', 'O'] },
+    { player_id: 'friday-player', group_name: 'Fridays', sex: 'other', preferred_positions: ['LB'] },
+  ] };
+  await profilePage.reload();
+  const editShared = profilePage.getByRole('button', { name: 'Edit community profile', exact: true });
+  await editShared.click();
+  const sharedForm = profilePage.getByRole('dialog', { name: 'Edit community profile', exact: true });
+  await sharedForm.getByRole('button', { name: 'Use values from Fridays', exact: true }).click();
+  await sharedForm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.deepEqual(communityProfile.shared, {});
+  await editShared.click();
+  await sharedForm.getByRole('button', { name: 'Use values from Fridays', exact: true }).click();
+  assert.equal(await sharedForm.getByRole('combobox', { name: 'Sex', exact: true }).inputValue(), 'other');
+  assert.equal(await sharedForm.getByRole('checkbox', { name: 'Libero (LB)', exact: true }).isChecked(), true);
+  await sharedForm.getByRole('button', { name: 'Save community profile', exact: true }).click();
+  await profilePage.getByText('Other', { exact: true }).waitFor();
+  await profilePage.getByText('Libero (LB)', { exact: true }).waitFor();
+  communityProfile = null;
   await profilePage.close();
   await page.getByRole('button', { name: 'Refresh players', exact: true }).click();
   await page.getByText('Players refreshed.', { exact: true }).waitFor();

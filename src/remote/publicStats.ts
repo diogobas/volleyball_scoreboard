@@ -237,30 +237,42 @@ export const publicPlayerSeasonProfile = async (
   groupRef: string,
   playerId: string,
   {
+    communityId,
     seasonId = null,
     page = 1,
     pageSize = 5,
-  }: { seasonId?: string | null; page?: number; pageSize?: number } = {},
+  }: { communityId?: string; seasonId?: string | null; page?: number; pageSize?: number } = {},
   suppliedClient?: RpcClient | null,
 ) => {
   if (!Number.isInteger(page) || page < 1 || page > 100000 || ![5, 10, 25].includes(pageSize))
     throw new Error('Invalid player match page.');
   const client = await clientFor(suppliedClient);
-  const groupId = await resolveGroupId(groupRef, client);
-  const { data, error } = await requestRpc(client, 'public_player_season_profile', {
-    p_group_id: groupId,
+  const groupId = communityId ? null : await resolveGroupId(groupRef, client);
+  const options = {
     p_player_ref: playerId,
     p_season_id: seasonId,
     p_page: page,
     p_page_size: pageSize,
-  });
+  };
+  const { data, error } = communityId
+    ? await requestRpc(client, 'public_community_player_season_profile', {
+        p_community_ref: communityId,
+        p_group_ref: groupRef,
+        ...options,
+      })
+    : await requestRpc(client, 'public_player_season_profile', { p_group_id: groupId, ...options });
   if (error) throw error;
+  const matchesRoute = communityId
+    ? data?.group?.display_id?.toUpperCase() === groupRef.toUpperCase() &&
+      data.group.community?.display_id?.toUpperCase() === communityId.toUpperCase() &&
+      /^P-[1-9][0-9]{0,18}$/.test(data.community_player_ref ?? '')
+    : data?.group?.id === groupId &&
+      [data.player?.id?.toLowerCase(), data.player?.display_id?.toLowerCase()].includes(
+        playerId.toLowerCase(),
+      );
   if (
-    data?.group?.id !== groupId ||
+    !matchesRoute ||
     !data.player?.id ||
-    ![data.player.id.toLowerCase(), data.player.display_id?.toLowerCase()].includes(
-      playerId.toLowerCase(),
-    ) ||
     !Array.isArray(data.player.preferred_positions) ||
     !Array.isArray(data.catalog?.options) ||
     !Array.isArray(data.matches) ||

@@ -231,6 +231,20 @@ export interface PublicPlayerProfile {
   page_size: number;
   match_count: number;
 }
+export interface CommunityProfileFields {
+  sex?: string | null;
+  preferred_positions?: string[];
+}
+export interface CommunityProfileForEdit {
+  version: number;
+  shared: CommunityProfileFields;
+  memberships: {
+    player_id: string;
+    group_name: string;
+    sex: string | null;
+    preferred_positions: string[];
+  }[];
+}
 export interface EditableMatch {
   group: Group;
   payload: MatchSubmission;
@@ -283,6 +297,8 @@ export type SeasonPlayerProfile = Omit<
   PublicPlayerProfile,
   'season' | 'seasons' | 'period' | 'statistics'
 > & {
+  community_player_ref?: string | null;
+  linked_groups?: { group_id: string; group_name: string; player_id: string }[];
   catalog: SeasonCatalog;
   statistics: PlayerStatistics & PlayerSetStatistics;
 };
@@ -355,6 +371,23 @@ export interface CommunityPlayers {
   total: number;
   page: number;
   page_size: number;
+}
+export interface CommunityPlayerMembership {
+  player_id: string;
+  person_id: string;
+  display_id: string;
+  name: string;
+  category: 'regular' | 'sub';
+  group_id: string;
+  group_display_id: string;
+  group_name: string;
+}
+export interface CommunityPlayerMergePreview {
+  kept_person_id: string;
+  source_person_id: string;
+  already_merged: boolean;
+  memberships: (CommunityPlayerMembership & { version: number; deleted_at: string | null })[];
+  conflicts: string[];
 }
 export interface SubmitMatchReceipt {
   status: string;

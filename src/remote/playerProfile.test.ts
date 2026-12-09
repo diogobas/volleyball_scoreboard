@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { publicPlayerHref, readRoute } from '../public/routes';
+import { publicCommunityPlayerHref, publicPlayerHref, readRoute } from '../public/routes';
 import { playerRoute } from '../test/assertions';
 import type { TestRpcArgs } from '../test/rpc';
 import { publicPlayerProfile } from './publicStats';
@@ -33,6 +33,28 @@ test('player routes support short references and preserve year, period and match
     '#/groups/G-1/matches/P-1',
   ])
     assert.equal(readRoute(hash).kind, 'missing');
+});
+
+test('community player routes use the same player reference across groups', () => {
+  const href = publicCommunityPlayerHref('C-1', 'P-16', 'G-2');
+  assert.equal(href, '#/communities/C-1/players/P-16/groups/G-2');
+  assert.deepEqual(readRoute(href.toLowerCase()), {
+    kind: 'player',
+    communityId: 'C-1',
+    groupId: 'G-2',
+    matchId: null,
+    playerId: 'P-16',
+    season: null,
+    page: 1,
+    pageSize: 5,
+    view: 'players',
+  });
+  const route = playerRoute(
+    readRoute(publicCommunityPlayerHref('C-1', 'P-16', 'G-1', { seasonId: 'year:2026', page: 2 })),
+  );
+  assert.equal(route.seasonId, 'year:2026');
+  assert.equal(route.page, 2);
+  assert.equal(readRoute('#/communities/C-1/players/P-16/groups/P-2').kind, 'missing');
 });
 
 test('public player reads are group-scoped and reject incomplete or mismatched profile responses', async () => {
