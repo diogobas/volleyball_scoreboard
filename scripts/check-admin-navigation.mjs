@@ -26,6 +26,7 @@ const players = [{ id: 'player-a', name: 'Alex', category: 'regular', points: 20
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseUrl).origin });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const errors = []; page.on('pageerror', error => { errors.push(error.message); console.log('PAGE ERROR', error.message); });
@@ -34,6 +35,7 @@ try {
   let registryPlayers = ['Anderson','Carlos','Chicó','Diogo','Diego','Geraldo','Jota','KJ','Gaëtan','Phillip','Omer','Kaue','Dimitri'].map((name, index) => ({ id: `player-${index}`, group_id: group.id, name, display_id: `P-${index+1}`, category: 'regular', preferred_positions: preferredPositions[index], version: 1 }));
   const days = Array.from({ length: 7 }, (_, i) => ({ id: `day-${i}`, play_date: `2026-11-${String(8-i).padStart(2, '0')}`, state: i === 6 ? 'closed' : 'open', pending: 0, version: 1, lineup_version: 1, match_count: i === 5 ? 1 : 0, published_count: i === 5 ? 1 : 0, team_a_name: 'Home', team_b_name: 'Away' }));
   const dayLineups = new Map(); const matchDrafts = new Map(); const historicalMatches = new Map();
+  const dayCodes = new Map([['day-5', { status: 'legacy' }]]);
   await page.context().route('**/*', async route => {
     const request = route.request(); const url = new URL(request.url());
     if (['localhost', '127.0.0.1'].includes(url.hostname)) return route.continue();
@@ -68,10 +70,12 @@ try {
     }
     else if (name === 'delete_group_player') { registryPlayers = registryPlayers.filter(player => player.id !== args.p_player_id); json = null; }
     else if (name === 'list_game_days') json = days;
-    else if (name === 'get_game_day') json = { day: days.find(day => day.id === args.p_day_id), lineup: dayLineups.get(args.p_day_id) ?? { A: { name: 'Home', players: Array(6).fill(null) }, B: { name: 'Away', players: Array(6).fill(null) } }, receipts: args.p_day_id === 'day-5' ? [{ id: allMatches[0].id, decision: 'approved' }] : [], lineups: [], history: [] };
+    else if (name === 'get_game_day') json = { day: days.find(day => day.id === args.p_day_id), active_code: dayCodes.get(args.p_day_id) ?? { status: 'none' }, lineup: dayLineups.get(args.p_day_id) ?? { A: { name: 'Home', players: Array(6).fill(null) }, B: { name: 'Away', players: Array(6).fill(null) } }, receipts: args.p_day_id === 'day-5' ? [{ id: allMatches[0].id, decision: 'approved' }] : [], lineups: [], history: [] };
     else if (name === 'create_game_day') {
       const day = { id: 'created-day', play_date: args.p_date, state: 'open', version: 1, lineup_version: 1, pending: 0, match_count: 0, published_count: 0, team_a_name: args.p_lineup.A.name, team_b_name: args.p_lineup.B.name };
-      dayLineups.set(day.id, args.p_lineup); days.unshift(day); json = { day, code: 'AB7K9' };
+      const code = 'AB7K9';
+      dayCodes.set(day.id, { status: 'available', code });
+      dayLineups.set(day.id, args.p_lineup); days.unshift(day); json = { day, code };
     }
     else if (name === 'edit_game_day') {
       const day = days.find(day => day.id === args.p_day_id);
@@ -80,10 +84,21 @@ try {
     }
     else if (name === 'change_game_day') {
       const day = days.find(day => day.id === args.p_day_id);
-      if (args.p_action !== 'lineup') throw new Error('Unexpected day action');
-      dayLineups.set(day.id, args.p_lineup); day.lineup_version++; day.version++;
-      day.team_a_name = args.p_lineup.A.name; day.team_b_name = args.p_lineup.B.name;
-      json = { day };
+      assert.equal(args.p_expected_version, day.version);
+      day.version++;
+      if (args.p_action === 'lineup') {
+        dayLineups.set(day.id, args.p_lineup); day.lineup_version++;
+        day.team_a_name = args.p_lineup.A.name; day.team_b_name = args.p_lineup.B.name;
+        json = { day };
+      } else if (args.p_action === 'replace_legacy_code') {
+        assert.equal(dayCodes.get(day.id)?.status, 'legacy');
+        const code = 'D8H2P';
+        dayCodes.set(day.id, { status: 'available', code });
+        json = { day, code };
+      } else if (args.p_action === 'revoke_code') {
+        dayCodes.delete(day.id);
+        json = { day, code: null };
+      } else throw new Error('Unexpected day action');
     }
     else if (name === 'delete_game_day') {
       const index = days.findIndex(day => day.id === args.p_day_id);
@@ -337,6 +352,11 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Open day', exact: true }).count(), 2);
   await page.getByRole('button', { name: 'Open day', exact: true }).first().click();
   const dayNav = page.getByRole('tablist', { name: 'Game day sections' });
+  const codeField = page.getByRole('textbox', { name: 'Game-day code', exact: true });
+  const copyCode = page.getByRole('button', { name: 'Copy code', exact: true });
+  const changeReason = page.getByRole('textbox', { name: 'Reason for day change', exact: true });
+  await page.getByText(/The current code still works/).waitFor();
+  assert.equal(await copyCode.count(), 0);
   await page.getByRole('button', { name: 'View match', exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Edit match', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Delete match', exact: true }).count(), 0);
@@ -355,6 +375,12 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Close day', exact: true }).isDisabled(), true);
   await dayNav.getByRole('tab', { name: 'Lineup', exact: true }).click();
   assert.equal(await page.getByRole('textbox', { name: 'Team A name', exact: true }).inputValue(), 'Draft name');
+  await dayNav.getByRole('tab', { name: 'Code & status', exact: true }).click();
+  await changeReason.fill('Make the operator code recoverable');
+  await page.getByRole('button', { name: 'Replace legacy code', exact: true }).click();
+  await page.getByText('Changes saved.', { exact: true }).waitFor();
+  assert.equal(await codeField.inputValue(), 'D8H2P');
+  assert.equal(await page.getByRole('button', { name: 'Replace legacy code', exact: true }).count(), 0);
   await page.getByRole('button', { name: 'Back to game days', exact: true }).click();
   await page.getByRole('button', { name: 'Create game day', exact: true }).click();
   await page.getByRole('button', { name: 'Create day & code', exact: true }).waitFor();
@@ -428,8 +454,22 @@ try {
   for (const count of ['S 1/1', 'MB 2/2', 'OH 2/2', 'O 1/1']) await coverage('A').getByText(count, { exact: true }).waitFor();
   await coverage('B').getByText('O 0/1', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Create day & code', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Game-day code', exact: true }).waitFor();
-  assert.equal(await page.getByRole('textbox', { name: 'Game-day code', exact: true }).inputValue(), 'AB7K9');
+  await codeField.waitFor();
+  assert.equal(await codeField.inputValue(), 'AB7K9');
+  await page.reload();
+  await page.getByRole('button', { name: 'Manage group', exact: true }).click();
+  await tab('Game days');
+  await page.getByRole('button', { name: 'Edit day 2026-11-15', exact: true }).click();
+  await codeField.waitFor();
+  assert.equal(await codeField.inputValue(), 'AB7K9');
+  await copyCode.click();
+  await page.getByText('Code copied.', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'AB7K9');
+  await dayNav.getByRole('tab', { name: 'Code & status', exact: true }).click();
+  await changeReason.fill('Remove operator access');
+  await page.getByRole('button', { name: 'Revoke code', exact: true }).click();
+  await page.getByText('No active game-day code.', { exact: true }).waitFor();
+  assert.equal(await copyCode.count(), 0);
   await page.getByRole('button', { name: 'Back to game days', exact: true }).click();
   await page.getByRole('button', { name: 'Edit day 2026-11-15', exact: true }).click();
   await page.getByRole('heading', { name: 'Edit game day', exact: true }).waitFor();

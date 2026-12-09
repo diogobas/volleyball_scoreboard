@@ -317,6 +317,7 @@ export interface GameDay {
 }
 export interface GameDayDetails {
   day: GameDay;
+  active_code: { status: 'available'; code: string } | { status: 'none' | 'legacy' };
   lineup: DayLineup | null;
   receipts: { decision: string }[];
   lineups: {
