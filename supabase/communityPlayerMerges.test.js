@@ -6,6 +6,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const referenceMigration = '20261209000400_community_player_references.sql';
 const profileMigration = '20261209000500_community_player_profile_fields.sql';
+const nameMigration = '20261209000600_community_player_names.sql';
 
 test('community player merges preserve the two public histories and require a current, conflict-free admin preview', async t => {
   const db = new PGlite();
@@ -209,5 +210,76 @@ test('community player merges preserve the two public histories and require a cu
     const merged = await profile(tuesdays, mergeTarget);
     assert.equal(merged.player.sex, 'male');
     assert.deepEqual(merged.player.preferred_positions, ['MB']);
+  });
+
+  await t.test('uses one community name in public profiles, current registries and imports', async () => {
+    const groupPlayer = async (g, id, user = owner) =>
+      (await rpc('get_group_registry', [g.id], user)).players.find(p => p.id === id);
+    const shared = (user = owner) =>
+      rpc('get_community_player_profile_for_edit', [tuesdays.id, tuesdayDiogo.id], user);
+    const saveShared = (changes, expected, user = owner) =>
+      rpc('save_community_player_profile_fields', [tuesdays.id, tuesdayDiogo.id, changes, expected], user);
+    const before = await profile(fridays, fridayDiogo);
+    assert.equal(before.player.name, 'Diogo Friday');
+    const matchId = before.matches[0].id;
+    const matchDetails = () => rpc('public_match_details', [fridays.id, matchId], null, 'anon');
+    const historicalMatch = await matchDetails();
+    const lineupMembers = [await groupPlayer(fridays, fridayDiogo.id)];
+    for (let i = 1; i <= 11; i++) lineupMembers.push(await savePlayer(fridays, `Lineup player ${i}`));
+    const lineup = {
+      A: { name: 'Home', players: lineupMembers.slice(0, 6).map(({ id, name }) => ({ id, name, role: 'S' })) },
+      B: { name: 'Away', players: lineupMembers.slice(6).map(({ id, name }) => ({ id, name })) },
+    };
+    const scheduled = await rpc('create_game_day', [fridays.id, '2026-12-12', lineup]);
+
+    await db.exec(await readFile(new URL(nameMigration, migrations), 'utf8'));
+    assert.equal((await profile(fridays, fridayDiogo)).player.name, 'Diogo');
+    assert.equal((await groupPlayer(fridays, fridayDiogo.id)).name, 'Diogo');
+    const original = await shared();
+    assert.equal(original.shared.name, 'Diogo');
+    assert.equal(await shared(groupAdmin), null);
+    await assert.rejects(saveShared({ name: 'Unauthorized' }, original, groupAdmin), /Only community administrators/);
+    await assert.rejects(saveShared({ name: 'Different registration' }, original), /already registered/);
+    await assert.rejects(saveShared({ name: '' }, original), /Enter a player name/);
+    await saveShared({ name: '  Diogo   Montreal ', sex: 'male', preferred_positions: ['O'] }, original);
+    await assert.rejects(saveShared({ name: 'Stale edit' }, original), /changed/);
+
+    for (const [g, p] of [[tuesdays, tuesdayDiogo], [fridays, fridayDiogo]]) {
+      const exposed = (await profile(g, p)).player;
+      const inRegistry = await groupPlayer(g, p.id);
+      for (const current of [exposed, inRegistry]) {
+        assert.equal(current.id, p.id);
+        assert.equal(current.name, 'Diogo Montreal');
+        assert.equal(current.sex, 'male');
+        assert.deepEqual(current.preferred_positions, ['O']);
+      }
+    }
+    assert.deepEqual(await matchDetails(), historicalMatch);
+    assert.deepEqual((await profile(fridays, fridayDiogo)).statistics, before.statistics);
+    assert.equal((await rpc('list_community_players', [community.id, 'Diogo Montreal'])).players[0].name, 'Diogo Montreal');
+    const gameDay = await rpc('get_game_day', [scheduled.day.id]);
+    assert.deepEqual(gameDay.lineup.A.players[0], { id: fridayDiogo.id, name: 'Diogo Montreal', role: 'S' });
+    assert.deepEqual(gameDay.lineups[0].lineup, lineup);
+    const court = await rpc('redeem_day_code', [scheduled.code], null, 'anon');
+    assert.deepEqual(court.lineup.A.players[0], { id: fridayDiogo.id, name: 'Diogo Montreal' });
+    const synced = await rpc('sync_group_player', [fridays.id, fridayDiogo.id, 'Diogo Friday']);
+    assert.equal(synced.status, 'saved');
+    assert.equal(synced.player.name, 'Diogo Montreal');
+    const savedOfflineName = await db.query('select private.match_player($1,$2,$3,null) as player',
+      [tuesdays.id, tuesdayDiogo.id, 'Diogo']);
+    assert.deepEqual(savedOfflineName.rows[0].player, { id: tuesdayDiogo.id, name: 'Diogo' });
+
+    const local = await groupPlayer(tuesdays, tuesdayDiogo.id, groupAdmin);
+    await assert.rejects(rpc('save_group_player', [tuesdays.id, local.id, 'Local alias', local.category, local.version], groupAdmin), /community profile/);
+    await rpc('save_group_player_profile', [tuesdays.id, local.id, local.name, 'sub', 'other', ['LB'], local.version], groupAdmin);
+    assert.equal((await groupPlayer(tuesdays, local.id, groupAdmin)).category, 'sub');
+    assert.equal((await groupPlayer(fridays, fridayDiogo.id)).category, before.player.category);
+    assert.equal((await groupPlayer(tuesdays, local.id, groupAdmin)).sex, 'male');
+
+    const additional = await group('Additional group');
+    await rpc('import_community_players', [additional.id, [kept], 'sub']);
+    const [imported] = (await rpc('get_group_registry', [additional.id])).players;
+    assert.equal(imported.name, 'Diogo Montreal');
+    assert.deepEqual(imported.preferred_positions, ['O']);
   });
 });

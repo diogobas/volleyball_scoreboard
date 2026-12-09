@@ -31,6 +31,7 @@ export interface RegisteredPlayer {
   preferred_positions?: string[];
   version?: number;
   person_id?: string;
+  community_person_id?: string | null;
   community_id?: string;
   deleted_at?: string | null;
 }
@@ -232,6 +233,7 @@ export interface PublicPlayerProfile {
   match_count: number;
 }
 export interface CommunityProfileFields {
+  name?: string;
   sex?: string | null;
   preferred_positions?: string[];
 }
@@ -241,6 +243,7 @@ export interface CommunityProfileForEdit {
   memberships: {
     player_id: string;
     group_name: string;
+    name?: string;
     sex: string | null;
     preferred_positions: string[];
   }[];

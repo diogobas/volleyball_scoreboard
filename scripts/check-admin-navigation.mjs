@@ -72,7 +72,7 @@ try {
       assert.deepEqual(args.p_expected, communityProfile);
       assert.equal(args.p_group_id, group.id);
       assert.equal(args.p_player_id, registryPlayers.find(player => player.name === 'Visitor Updated').id);
-      assert.deepEqual(args.p_changes, { sex: 'other', preferred_positions: ['LB'] });
+      assert.deepEqual(args.p_changes, { name: 'Visitor Community', sex: 'other', preferred_positions: ['LB'] });
       communityProfile = { ...communityProfile, version: communityProfile.version + 1, shared: args.p_changes };
       json = null;
     }
@@ -273,7 +273,7 @@ try {
   await editForm.getByRole('combobox', { name: 'Player category' }).selectOption({ label: 'Regular' });
   await editForm.getByRole('button', { name: 'Save player', exact: true }).click();
   await profilePage.getByRole('heading', { name: 'Visitor Updated', exact: true }).waitFor();
-  communityProfile = { version: 1, shared: {}, memberships: [
+  communityProfile = { version: 1, shared: { name: 'Visitor Updated' }, memberships: [
     { player_id: registryPlayers.find(player => player.name === 'Visitor Updated').id, group_name: group.name, sex: 'female', preferred_positions: ['S', 'O'] },
     { player_id: 'friday-player', group_name: 'Fridays', sex: 'other', preferred_positions: ['LB'] },
   ] };
@@ -283,12 +283,14 @@ try {
   const sharedForm = profilePage.getByRole('dialog', { name: 'Edit community profile', exact: true });
   await sharedForm.getByRole('button', { name: 'Use values from Fridays', exact: true }).click();
   await sharedForm.getByRole('button', { name: 'Cancel', exact: true }).click();
-  assert.deepEqual(communityProfile.shared, {});
+  assert.deepEqual(communityProfile.shared, { name: 'Visitor Updated' });
   await editShared.click();
   await sharedForm.getByRole('button', { name: 'Use values from Fridays', exact: true }).click();
   assert.equal(await sharedForm.getByRole('combobox', { name: 'Sex', exact: true }).inputValue(), 'other');
   assert.equal(await sharedForm.getByRole('checkbox', { name: 'Libero (LB)', exact: true }).isChecked(), true);
+  await sharedForm.getByRole('textbox', { name: 'Player name', exact: true }).fill('Visitor Community');
   await sharedForm.getByRole('button', { name: 'Save community profile', exact: true }).click();
+  await profilePage.getByRole('heading', { name: 'Visitor Community', exact: true }).waitFor();
   await profilePage.getByText('Other', { exact: true }).waitFor();
   await profilePage.getByText('Libero (LB)', { exact: true }).waitFor();
   communityProfile = null;

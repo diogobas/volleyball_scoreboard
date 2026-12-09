@@ -35,6 +35,7 @@
     "format": "prettier --write src vite.config.ts eslint.config.js tsconfig.json package.json knip.json .prettierrc.json .github/workflows/ci.yml",
     "format:check": "prettier --check src vite.config.ts eslint.config.js tsconfig.json package.json knip.json .prettierrc.json .github/workflows/ci.yml",
     "test:hooks": "node --import=tsx --test src/hooks/*.test.tsx",
+    "test:merge:concurrency": "node scripts/check-community-merge-concurrency.mjs",
     "test:build:browser": "node scripts/check-build-entrypoints.mjs",
     "knip": "knip"
   },
