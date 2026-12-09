@@ -35,6 +35,8 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run knip
       - run: pnpm test
+      - run: pnpm run test:merge:concurrency
+        if: matrix.node == 22
       - run: pnpm run build
       - run: pnpm run build:public
       # Capacitor generates this manifest from the installed packages.

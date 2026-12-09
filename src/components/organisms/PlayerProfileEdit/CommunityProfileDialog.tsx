@@ -7,6 +7,7 @@ import {
   DialogTitle,
   Paper,
   Stack,
+  TextField,
   Typography,
 } from '@mui/material';
 import { useRef, useState } from 'react';
@@ -39,6 +40,8 @@ export const CommunityProfileDialog = ({
   const [error, setError] = useState('');
   const saving = useRef(false);
   const draft = { ...profile.shared, ...changes };
+  const canSave =
+    Object.keys(changes).length > 0 && (draft.name === undefined || !!draft.name.trim());
   const save = async () => {
     if (saving.current) return;
     saving.current = true;
@@ -73,6 +76,18 @@ export const CommunityProfileDialog = ({
           <Typography variant="body2">
             Saved fields appear on this player’s profile in every linked group.
           </Typography>
+          {draft.name !== undefined && (
+            <TextField
+              label="Player name"
+              required
+              value={draft.name}
+              disabled={busy}
+              slotProps={{ htmlInput: { maxLength: 60 } }}
+              onChange={(event) =>
+                setChanges((previous) => ({ ...previous, name: event.target.value }))
+              }
+            />
+          )}
           {profile.memberships.length > 1 && (
             <Stack spacing={1}>
               <Typography variant="subtitle2">Values in the group registries</Typography>
@@ -88,10 +103,11 @@ export const CommunityProfileDialog = ({
                     disabled={busy}
                     aria-label={`Use values from ${membership.group_name}`}
                     onClick={() =>
-                      setChanges({
+                      setChanges((previous) => ({
+                        ...previous,
                         sex: membership.sex,
                         preferred_positions: membership.preferred_positions,
-                      })
+                      }))
                     }
                   >
                     Use these values
@@ -115,11 +131,7 @@ export const CommunityProfileDialog = ({
         <Button disabled={busy} onClick={onClose}>
           Cancel
         </Button>
-        <Button
-          variant="contained"
-          disabled={busy || !Object.keys(changes).length}
-          onClick={() => void save()}
-        >
+        <Button variant="contained" disabled={busy || !canSave} onClick={() => void save()}>
           Save community profile
         </Button>
       </DialogActions>

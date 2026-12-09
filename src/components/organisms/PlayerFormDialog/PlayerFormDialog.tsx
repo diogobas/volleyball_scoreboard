@@ -40,6 +40,7 @@ export const PlayerFormDialog = ({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const communityProfile = Boolean(player?.community_person_id);
   const save = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     event.stopPropagation();
@@ -93,7 +94,8 @@ export const PlayerFormDialog = ({
               onChange={(event) =>
                 setDraft((previous) => ({ ...previous, name: event.target.value }))
               }
-              slotProps={{ htmlInput: { maxLength: 60 } }}
+              slotProps={{ htmlInput: { maxLength: 60 }, input: { readOnly: communityProfile } }}
+              helperText={communityProfile ? 'Edit this name in the community profile.' : undefined}
             />
             <TextField
               select
@@ -108,15 +110,17 @@ export const PlayerFormDialog = ({
               <option value="regular">Regular</option>
               <option value="sub">Sub</option>
             </TextField>
-            <PlayerProfileFields
-              sex={draft.sex}
-              positions={draft.preferred_positions ?? []}
-              disabled={busy}
-              onSexChange={(sex) => setDraft((previous) => ({ ...previous, sex }))}
-              onPositionsChange={(preferred_positions) =>
-                setDraft((previous) => ({ ...previous, preferred_positions }))
-              }
-            />
+            {!communityProfile && (
+              <PlayerProfileFields
+                sex={draft.sex}
+                positions={draft.preferred_positions ?? []}
+                disabled={busy}
+                onSexChange={(sex) => setDraft((previous) => ({ ...previous, sex }))}
+                onPositionsChange={(preferred_positions) =>
+                  setDraft((previous) => ({ ...previous, preferred_positions }))
+                }
+              />
+            )}
           </Stack>
         </DialogContent>
         <DialogActions>
