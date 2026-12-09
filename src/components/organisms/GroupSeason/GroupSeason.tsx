@@ -1,3 +1,4 @@
+import UnfoldMore from '@mui/icons-material/UnfoldMore';
 import {
   Alert,
   Box,
@@ -12,9 +13,11 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TableSortLabel,
   Typography,
 } from '@mui/material';
-import { percentage } from '../../../game/playerRates';
+import { useState } from 'react';
+import { percentage, pointAverage } from '../../../game/playerRates';
 import { publicGroupHref, publicPlayerHref } from '../../../public/routes';
 import type { GroupHrefOptions, GroupRoute } from '../../../public/routeTypes';
 import type * as Models from '../../../remote/models';
@@ -24,6 +27,18 @@ import { SeasonFilters } from '../../molecules/SeasonFilters';
 import { SectionNavigation } from '../../molecules/SectionNavigation';
 import type { AsyncAction } from '../../types';
 import { MatchCard } from '../MatchCard';
+
+const sortablePlayerColumns = [
+  ['points_per_set', 'Points per set'],
+  ['points', 'Points'],
+  ['matches', 'Matches'],
+  ['wins', 'Wins'],
+  ['winRate', 'Win rate'],
+  ['days', 'Attendance'],
+] as const;
+type PlayerColumn = (typeof sortablePlayerColumns)[number][0];
+type SortDirection = 'asc' | 'desc';
+
 export type GroupSeasonProps = {
   data: Models.SeasonGroupSummary;
   route: GroupRoute;
@@ -42,6 +57,10 @@ export const GroupSeason = ({
   hideNavigation = false,
   client,
 }: GroupSeasonProps) => {
+  const [sort, setSort] = useState<{ column: PlayerColumn; direction: SortDirection }>({
+    column: 'points_per_set',
+    direction: 'desc',
+  });
   const navigate = (href: string) => {
     if (onNavigate) onNavigate(href);
     else window.location.hash = href.slice(1);
@@ -51,6 +70,24 @@ export const GroupSeason = ({
   const title = data.catalog.selection?.name;
   const groupHref = (groupId: string, options: GroupHrefOptions) =>
     publicGroupHref(groupId, { seasonId, ...options });
+  const attendanceDays = data.attendance_day_count;
+  const hasAttendance = Number.isInteger(attendanceDays) && attendanceDays > 0;
+  const sortValue = (
+    player: Models.SeasonGroupSummary['players'][number],
+    column: PlayerColumn,
+  ) => {
+    if (column === 'winRate') return player.matches > 0 ? player.wins / player.matches : null;
+    if (column === 'days' && !hasAttendance) return null;
+    return player[column];
+  };
+  const players = [...data.players].sort((a, b) => {
+    const direction = sort.direction === 'asc' ? 1 : -1;
+    const first = sortValue(a, sort.column);
+    const second = sortValue(b, sort.column);
+    if (first == null) return second == null ? 0 : 1;
+    if (second == null) return -1;
+    return direction * (first - second);
+  });
   return (
     <Box
       onClick={
@@ -192,20 +229,46 @@ export const GroupSeason = ({
               <Table
                 size="small"
                 aria-label={title ? `Player statistics for season ${title}` : 'Player statistics'}
-                sx={{ minWidth: 640 }}
+                sx={{ minWidth: 740 }}
               >
                 <TableHead>
                   <TableRow>
                     <TableCell>Player</TableCell>
-                    {['Points', 'Matches', 'Wins', 'Win rate', 'Attendance'].map((label) => (
-                      <TableCell key={label} align="right">
-                        {label}
-                      </TableCell>
-                    ))}
+                    {sortablePlayerColumns.map(([column, label]) => {
+                      const active = sort.column === column;
+                      return (
+                        <TableCell
+                          key={column}
+                          align="right"
+                          sortDirection={active ? sort.direction : false}
+                        >
+                          <TableSortLabel
+                            active={active}
+                            direction={active ? sort.direction : 'desc'}
+                            IconComponent={active ? undefined : UnfoldMore}
+                            onClick={() =>
+                              setSort((current) => ({
+                                column,
+                                direction:
+                                  current.column === column && current.direction === 'desc'
+                                    ? 'asc'
+                                    : 'desc',
+                              }))
+                            }
+                            sx={{
+                              whiteSpace: 'nowrap',
+                              '& .MuiTableSortLabel-icon': { opacity: active ? 1 : 0.55 },
+                            }}
+                          >
+                            {label}
+                          </TableSortLabel>
+                        </TableCell>
+                      );
+                    })}
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {data.players.map((player) => (
+                  {players.map((player) => (
                     <TableRow key={player.id}>
                       <TableCell
                         component="th"
@@ -220,16 +283,6 @@ export const GroupSeason = ({
                         >
                           {player.name}
                         </Link>
-                        {player.display_id && (
-                          <Typography
-                            component="span"
-                            variant="caption"
-                            color="text.secondary"
-                            sx={{ ml: 1 }}
-                          >
-                            {player.display_id}
-                          </Typography>
-                        )}
                         {player.category && (
                           <Chip
                             size="small"
@@ -238,20 +291,15 @@ export const GroupSeason = ({
                             sx={{ ml: 1 }}
                           />
                         )}
-                        {player.removed && (
-                          <Typography component="span" variant="caption" color="text.secondary">
-                            {' '}
-                            · Removed
-                          </Typography>
-                        )}
                       </TableCell>
+                      <TableCell align="right">{pointAverage(player.points_per_set)}</TableCell>
+                      <TableCell align="right">{player.points}</TableCell>
                       {[
-                        player.points,
                         player.matches,
                         player.wins,
                         percentage(player.wins, player.matches),
-                        Number.isInteger(data.attendance_day_count) && data.attendance_day_count > 0
-                          ? `${player.days} / ${data.attendance_day_count} · ${percentage(player.days, data.attendance_day_count)}`
+                        hasAttendance
+                          ? `${player.days} / ${attendanceDays} · ${percentage(player.days, attendanceDays)}`
                           : '—',
                       ].map((value, i) => (
                         <TableCell key={i} align="right">

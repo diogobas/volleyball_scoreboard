@@ -1,6 +1,6 @@
 import { Alert, Box, Button, Chip, Paper, Stack, Typography } from '@mui/material';
 import { positionLabel, sexLabel } from '../../../game/playerProfile';
-import { percentage } from '../../../game/playerRates';
+import { percentage, pointAverage } from '../../../game/playerRates';
 import { publicGroupHref, publicPlayerHref } from '../../../public/routes';
 import type { GroupHrefOptions, GroupRoute } from '../../../public/routeTypes';
 import type * as Models from '../../../remote/models';
@@ -113,13 +113,11 @@ export const PlayerProfile = ({ data, route, loading, refresh }: PlayerProfilePr
                 'Attendance',
               ],
               [
-                stats.matches > 0
-                  ? new Intl.NumberFormat('en', { maximumFractionDigits: 1 }).format(
-                      stats.points / stats.matches,
-                    )
-                  : '—',
+                pointAverage(stats.matches > 0 ? stats.points / stats.matches : null),
                 'Points per match',
               ],
+              [pointAverage(stats.points_per_set), 'Points per set'],
+              [stats.sets_played ?? 0, 'Sets played'],
             ] as const
           ).map(([value, label]) => (
             <Paper key={label} variant="outlined" sx={{ p: 2 }}>
