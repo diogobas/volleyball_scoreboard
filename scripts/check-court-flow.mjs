@@ -49,7 +49,7 @@ try {
       })};
     }
     else if(name==='list_game_days')result=[{...day,pending:receipts.filter(r=>r.decision==='pending').length}];
-    else if(name==='get_game_day')result={day,lineup,receipts:structuredClone(receipts),history:[],lineups:[{version:1,lineup,created_at:new Date().toISOString()}]};
+    else if(name==='get_game_day')result={day,active_code:{status:'available',code},lineup,receipts:structuredClone(receipts),history:[],lineups:[{version:1,lineup,created_at:new Date().toISOString()}]};
     else if(name==='review_day_match') {const r=receipts.find(r=>r.id===args.p_match_id);r.draft=args.p_draft;r.decision=args.p_decision;r.version++;day={...day,version:day.version+1};result={status:'reviewed'};}
     else if(name==='change_game_day') {day={...day,state:args.p_action==='close'?'closed':'open',version:day.version+1};result={day};}
     else { console.log('UNEXPECTED',name); return route.abort(); }

@@ -11,7 +11,15 @@ test('game-day editing, searchable list and deletion enforce ownership, versions
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
     grant usage on schema public,auth to anon,authenticated; grant execute on function auth.uid() to anon,authenticated;
     revoke all on auth.users from public,anon,authenticated;`);
-  for(const file of (await readdir(new URL('./migrations/',import.meta.url))).filter(file=>file.endsWith('.sql')).sort()) await db.exec(await readFile(new URL(`./migrations/${file}`,import.meta.url),'utf8'));
+  const activeCodeMigration = '20261209000100_active_game_day_codes.sql';
+  const migrations = (await readdir(new URL('./migrations/', import.meta.url)))
+    .filter(file => file.endsWith('.sql')).sort();
+  const migrate = async files => {
+    for (const file of files) {
+      await db.exec(await readFile(new URL(`./migrations/${file}`, import.meta.url), 'utf8'));
+    }
+  };
+  await migrate(migrations.filter(file => file < activeCodeMigration));
   const q=(sql,args=[])=>db.query(sql,args);
   const owner=randomUUID(),other=randomUUID();
   for(const id of [owner,other]) await q('insert into auth.users values($1,$2,now())',[id,`${id}@example.test`]);
@@ -27,10 +35,26 @@ test('game-day editing, searchable list and deletion enforce ownership, versions
   for(const person of players) await rpc('sync_group_player',[group.id,person.id,person.name]);
   const lineup={A:{name:'Home',players:players.slice(0,6)},B:{name:'Away',players:players.slice(6)}};
   const lineupWithRole = role => ({ ...lineup, A: { ...lineup.A, players: [{ ...players[0], role }, ...players.slice(1, 6)] } });
-  const day=await rpc('create_game_day',[group.id,'2026-11-08',lineup]);
   const second=await rpc('create_game_day',[group.id,'2026-11-09',lineupWithRole('OH')]);
+  await migrate(migrations.filter(file => file >= activeCodeMigration));
+  const day=await rpc('create_game_day',[group.id,'2026-11-08',lineup]);
   const load=()=>rpc('get_game_day',[day.day.id]);
 
+  await t.test('only group administrators can retrieve the persisted code', async () => {
+    const activeCode = { status: 'available', code: day.code };
+    const details = await load();
+    assert.deepEqual(details.active_code, activeCode);
+    for (const snapshot of [details.day, ...details.history.flatMap(entry => [entry.previous_state, entry.new_state])]) {
+      assert.ok(!('code_hash' in snapshot) && !('code' in snapshot) && !('active_code' in snapshot));
+    }
+    await assert.rejects(rpc('get_game_day', [day.day.id], null, 'anon'), /permission denied/);
+    await assert.rejects(rpc('get_game_day', [day.day.id], other), /Only group administrators/);
+    await assert.rejects(as(owner, () => q('select code from private.game_day_codes')), /permission denied/);
+    await rpc('grant_group_admin', [group.id, `${other}@example.test`]);
+    assert.deepEqual((await rpc('get_game_day', [day.day.id], other)).active_code, activeCode);
+    await rpc('revoke_group_admin', [group.id, other]);
+    await assert.rejects(rpc('get_game_day', [day.day.id], other), /Only group administrators/);
+  });
   await t.test('list contains team names, counts and no access code or hash',async()=>{
     const list=await rpc('list_game_days',[group.id]);
     assert.equal(list.length,2); assert.equal(list[0].team_a_name,'Home'); assert.equal(list[0].team_b_name,'Away');
@@ -62,9 +86,31 @@ test('game-day editing, searchable list and deletion enforce ownership, versions
     const next = lineupWithRole('O');
     await rpc('change_game_day', [day.day.id, current.day.version, 'lineup', next, 'Assign role']);
     const updated = await load();
+    assert.deepEqual(updated.active_code, { status: 'available', code: day.code });
     assert.deepEqual(updated.lineup, next);
     assert.deepEqual(updated.lineups.map(({ lineup }) => lineup), [lineup, next]);
     assert.deepEqual((await rpc('redeem_day_code', [day.code], null, 'anon')).lineup, lineup);
+  });
+  await t.test('hash-only codes remain valid until explicitly replaced, rotated codes are persisted, and revocation removes them', async () => {
+    const loadSecond = () => rpc('get_game_day', [second.day.id]);
+    const redeem = code => rpc('redeem_day_code', [code], null, 'anon');
+    const change = (version, action) => rpc('change_game_day', [second.day.id, version, action, null, 'Update operator access']);
+    assert.deepEqual((await loadSecond()).active_code, { status: 'legacy' });
+    assert.equal((await redeem(second.code)).day_id, second.day.id);
+    const replacement = await change(second.day.version, 'replace_legacy_code');
+    await assert.rejects(redeem(second.code), /invalid or revoked/);
+    assert.deepEqual((await loadSecond()).active_code, { status: 'available', code: replacement.code });
+    await assert.rejects(change(second.day.version, 'replace_legacy_code'), /Day changed/);
+    await assert.rejects(change(replacement.day.version, 'replace_legacy_code'), /no legacy code/);
+    assert.equal((await redeem(replacement.code)).day_id, second.day.id);
+    const rotated = await change(replacement.day.version, 'rotate_code');
+    await assert.rejects(redeem(replacement.code), /invalid or revoked/);
+    assert.deepEqual((await loadSecond()).active_code, { status: 'available', code: rotated.code });
+    const revoked = await change(rotated.day.version, 'revoke_code');
+    await assert.rejects(redeem(rotated.code), /invalid or revoked/);
+    assert.deepEqual((await loadSecond()).active_code, { status: 'none' });
+    assert.equal((await q('select code from private.game_day_codes where day_id=$1', [second.day.id])).rowCount, 0);
+    await change(revoked.day.version, 'rotate_code');
   });
   await t.test('finalized days cannot be deleted and empty days can be removed',async()=>{
     const payload={format_version:1,id:randomUUID(),group_id:group.id,started_at:'2026-11-08T23:00:00Z',closed_at:'2026-11-09T01:00:00Z',team_a_name:'Home',team_b_name:'Away',sets:[{team_a_name:'Home',team_b_name:'Away',score_a:1,score_b:0,rosters:{A:players.slice(0,6),B:players.slice(6)},points:[{team:'A',player_id:players[0].id,player_name:players[0].name,is_opponent_error:false}]}]};
@@ -90,7 +136,9 @@ test('game-day editing, searchable list and deletion enforce ownership, versions
     assert.equal((await summary()).match_count,1);
     assert.equal((await summary()).point_count,1);
     assert.equal((await load()).receipts.length,1);
-    await rpc('delete_game_day',[group.id,second.day.id,second.day.version,'Remove empty day']);
+    const empty = await rpc('get_game_day', [second.day.id]);
+    await rpc('delete_game_day',[group.id,second.day.id,empty.day.version,'Remove empty day']);
+    assert.equal((await q('select code from private.game_day_codes where day_id=$1', [second.day.id])).rowCount, 0);
     assert.deepEqual((await rpc('list_game_days',[group.id])).map(row=>row.id),[day.day.id]);
   });
 });

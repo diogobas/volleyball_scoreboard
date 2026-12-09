@@ -64,8 +64,8 @@ export const GameDayAdministration = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [reason, setReason] = useState('');
-  const [code, setCode] = useState('');
   const [message, setMessage] = useState('');
+  const activeCode = context?.active_code;
   const rpc = useCallback(
     <K extends keyof RpcResults & string>(name: K, args?: Record<string, unknown>) =>
       dayRpc(name, args, client),
@@ -130,7 +130,15 @@ export const GameDayAdministration = ({
         p_lineup: action === 'lineup' ? lineup : null,
         p_reason: reason,
       });
-      setCode(result.code ?? '');
+      if (result.code || action === 'revoke_code') {
+        setContext({
+          ...context,
+          day: result.day,
+          active_code: result.code
+            ? { status: 'available', code: result.code }
+            : { status: 'none' },
+        });
+      }
       setReason('');
       await refresh(context.day.id);
       onRegistryChanged?.();
@@ -146,7 +154,6 @@ export const GameDayAdministration = ({
   const openDay = (day: Models.GameDay, section: string) => {
     setDayView(section);
     setReason('');
-    setCode('');
     void run(() => refresh(day.id));
   };
   const askDelete = (day: Models.GameDay) => {
@@ -164,35 +171,6 @@ export const GameDayAdministration = ({
         )}
         {error && <Alert severity="warning">{error}</Alert>}
         {message && <Alert severity="success">{message}</Alert>}
-        {code && view === 'days' && dayView === 'publish' && (
-          <Alert severity="info">
-            <Typography>
-              Share this code with the scoreboard operator. Copy it now; it is shown only once.
-            </Typography>
-            <TextField
-              label="Game-day code"
-              fullWidth
-              value={code}
-              slotProps={{
-                input: { readOnly: true },
-                htmlInput: {
-                  style: { fontFamily: 'monospace', letterSpacing: '0.12em', fontSize: '1.2rem' },
-                },
-              }}
-              onFocus={(event) => event.target.select()}
-              sx={{ mt: 1 }}
-            />
-            <Button
-              onClick={() => {
-                navigator.clipboard
-                  ?.writeText(code)
-                  .catch(() => setError('Select the code and copy it manually.'));
-              }}
-            >
-              Copy code
-            </Button>
-          </Alert>
-        )}
         <Box hidden={view !== 'players'}>
           <PlayerRegistry
             client={client}
@@ -249,7 +227,6 @@ export const GameDayAdministration = ({
                     setContext(null);
                     setCreating(false);
                     setLineup(emptyLineup());
-                    setCode('');
                   }}
                 >
                   Back to game days
@@ -267,6 +244,43 @@ export const GameDayAdministration = ({
                 <Typography component="h4" variant="h6">
                   {context.day.play_date} · {context.day.state} · Version {context.day.version}
                 </Typography>
+                {activeCode?.status === 'available' ? (
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                    <TextField
+                      label="Game-day code"
+                      size="small"
+                      value={activeCode.code}
+                      slotProps={{
+                        input: { readOnly: true, sx: { fontFamily: 'monospace' } },
+                      }}
+                      onFocus={(event) => event.target.select()}
+                    />
+                    <Button
+                      disabled={busy}
+                      sx={{ flexShrink: 0 }}
+                      onClick={async () => {
+                        setError('');
+                        setMessage('');
+                        try {
+                          await navigator.clipboard.writeText(activeCode.code);
+                          setMessage('Code copied.');
+                        } catch {
+                          setError('Select the code and copy it manually.');
+                        }
+                      }}
+                    >
+                      Copy code
+                    </Button>
+                  </Stack>
+                ) : (
+                  <Typography color="text.secondary">
+                    {activeCode?.status === 'none'
+                      ? 'No active game-day code.'
+                      : activeCode?.status === 'legacy'
+                        ? 'The current code still works, but its value is unavailable. Replace it in Code & status to get a code you can copy.'
+                        : 'Game-day code status unavailable.'}
+                  </Typography>
+                )}
                 <SectionNavigation
                   value={dayView}
                   onChange={setDayView}
@@ -396,7 +410,6 @@ export const GameDayAdministration = ({
                           p_date: date,
                           p_lineup: lineup,
                         });
-                        setCode(result.code ?? '');
                         setCreating(false);
                         setDayView('publish');
                         await refresh(result.day.id);
@@ -473,6 +486,12 @@ export const GameDayAdministration = ({
                         does not change results.
                       </Alert>
                     )}
+                    {dayView === 'publish' && activeCode?.status === 'legacy' && (
+                      <Typography>
+                        Replacing the legacy code invalidates the code already shared with the
+                        scoreboard operator.
+                      </Typography>
+                    )}
                     <TextField
                       label="Reason for day change"
                       value={reason}
@@ -490,13 +509,21 @@ export const GameDayAdministration = ({
                         <>
                           <Button
                             disabled={busy || !reason.trim() || context.day.lineup_version === 0}
-                            onClick={() => change('rotate_code')}
+                            onClick={() =>
+                              change(
+                                activeCode?.status === 'legacy'
+                                  ? 'replace_legacy_code'
+                                  : 'rotate_code',
+                              )
+                            }
                           >
-                            Generate new code
+                            {activeCode?.status === 'legacy'
+                              ? 'Replace legacy code'
+                              : 'Generate new code'}
                           </Button>
                           <Button
                             color="warning"
-                            disabled={busy || !reason.trim()}
+                            disabled={busy || !reason.trim() || activeCode?.status === 'none'}
                             onClick={() => change('revoke_code')}
                           >
                             Revoke code
@@ -608,7 +635,6 @@ export const GameDayAdministration = ({
                   });
                   setDeleting(null);
                   setContext(null);
-                  setCode('');
                   setReason('');
                   setLineup(emptyLineup());
                   await refresh(null);

@@ -2,10 +2,14 @@
 
 Apply `supabase/migrations/20261108000200_readable_codes_and_references.sql` after the player administration migration. Then apply `supabase/migrations/20261108000300_shorter_day_codes.sql` and `supabase/migrations/20261108000400_five_character_day_codes.sql` in order for the five-character format. This is a schema/function update only; it does not reset any data or rotate existing access codes. It has not been applied to the remote Supabase project from this checkout, which has only a public key.
 
-- Newly created or regenerated game-day codes have five random characters without separators, such as `AB7K9`, replacing the former 64-character string. The alphabet excludes 0, 1, I and O. Generation uses PostgreSQL cryptographic randomness and SHA-256; five base-32 symbols provide 25 bits. The database stores only a hash, and code generation remains private to administrator RPCs.
-- Entry accepts uppercase/lowercase, optional hyphens and whitespace. Both lineup lookup and match upload use the same normalization. Previously issued 8-, 12- and 64-character codes continue to work until rotated or revoked. No code is returned from history or day lookup.
+- Newly created or regenerated game-day codes have five random characters without separators, such as `AB7K9`, replacing the former 64-character string. The alphabet excludes 0, 1, I and O. Generation uses PostgreSQL cryptographic randomness and SHA-256. Five base-32 symbols provide 25 bits. Code generation remains private to administrator RPCs.
+- Entry accepts uppercase/lowercase, optional hyphens and whitespace. Both lineup lookup and match upload use the same normalization. Previously issued 8-, 12- and 64-character codes continue to work until rotated or revoked.
 - Groups receive a stable unique reference such as `G-1`; players receive `P-13`. UUID relationships and all existing data remain intact. References come from database identities, are never derived from array positions, and remain stable through renames and deletion. Numbers are globally unique within each entity type and may have gaps.
 - Administration and public results display the short references. Registry search accepts player names or references. Public group links use `#/groups/G-1`; existing UUID links remain valid. The public client resolves references to UUIDs before calling the existing read RPCs.
+
+Apply [the active-code migration](../supabase/migrations/20261209000100_active_game_day_codes.sql) before releasing the Game Day header. After the migration, new codes are also stored in a private table and returned by the authorized day-detail RPC. Redemption and upload continue to use the hash.
+
+Open a Game Day to see its active code and **Copy code**. After reloading or signing in as another administrator of the group, reopen the day and confirm it shows the same code. For a hash-only code, verify it still works on the scoreboard, then use **Code & status**, enter a reason and choose **Replace legacy code**. Verify the new code works and the old one is rejected. Revoke the new code and verify the header shows **No active game-day code**.
 
 Verification:
 
