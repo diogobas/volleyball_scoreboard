@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   web:
@@ -67,3 +67,85 @@ jobs:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
           log-accepted-android-sdk-licenses: false
       - run: pnpm run android:apk
+
+  deploy:
+    name: Deploy production
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [web, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: volleyball-scoreboard-production
+      queue: max
+    environment:
+      name: production
+      url: https://volleyball-scoreboard-results.pages.dev/
+    env:
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - name: Check master before deploying
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '## Production release\n\nCommit `%s`\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            printf '\nSkipped because master advanced to `%s`.\n' "$head" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@v7.0.1
+        if: steps.current.outputs.deploy == 'true'
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        if: steps.current.outputs.deploy == 'true'
+      - uses: actions/setup-node@v7.1.0
+        if: steps.current.outputs.deploy == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Build and check the public site
+        if: steps.current.outputs.deploy == 'true'
+        run: |
+          : "${VITE_SUPABASE_URL:?Set VITE_SUPABASE_URL in the production environment}"
+          : "${VITE_SUPABASE_PUBLISHABLE_KEY:?Set VITE_SUPABASE_PUBLISHABLE_KEY in the production environment}"
+          pnpm install --frozen-lockfile
+          pnpm run build:public
+          printf '\n<!-- release %s -->\n' "$GITHUB_SHA" >> dist-public/index.html
+          pnpm run site:pages:check
+      - name: Check production credentials
+        if: steps.current.outputs.deploy == 'true'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_CA_CERT: ${{ vars.SUPABASE_CA_CERT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          : "${SUPABASE_DB_URL:?Set SUPABASE_DB_URL in the production environment}"
+          : "${SUPABASE_CA_CERT:?Set SUPABASE_CA_CERT in the production environment}"
+          : "${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_API_TOKEN in the production environment}"
+          printf '%s\n' "$SUPABASE_CA_CERT" > "$RUNNER_TEMP/supabase-ca.crt"
+      - name: Apply Supabase migrations
+        if: steps.current.outputs.deploy == 'true'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PGSSLROOTCERT: ${{ runner.temp }}/supabase-ca.crt
+        run: node scripts/production-migrations.mjs
+      - name: Verify Supabase before publication
+        if: steps.current.outputs.deploy == 'true'
+        run: |
+          pnpm run verify:remote
+          printf '\nSupabase public queries passed before publication.\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish to Cloudflare Pages
+        if: steps.current.outputs.deploy == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm run site:pages:deploy
+      - name: Verify Supabase after publication
+        if: steps.current.outputs.deploy == 'true'
+        run: |
+          pnpm run verify:remote
+          printf '\nSupabase public queries passed after publication.\n' >> "$GITHUB_STEP_SUMMARY"

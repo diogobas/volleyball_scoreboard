@@ -10,7 +10,37 @@ https://volleyball-scoreboard-results.pages.dev/
 
 Publicado em Cloudflare Pages por Direct Upload na conta Cloudflare existente, projeto `volleyball-scoreboard-results`, branch de produção `public`. O build contém apenas arquivos estáticos; banco, autenticação e permissões continuam no Supabase. Foram conferidos HTTPS, cabeçalhos, grupos, oito partidas, detalhes e recarga de links no site publicado, sem gravações remotas.
 
-Para atualizar após revisar alterações:
+### Publicação pelo GitHub Actions
+
+O job **Deploy production** do workflow **CI** roda em pushes para `master` após os jobs Web e Android passarem. O job recompila o site público do mesmo commit com a configuração pública de produção, confere o histórico do Supabase, aplica as migrations pendentes em ordem e valida as consultas públicas. Depois publica no projeto Cloudflare Pages existente, verifica o HTML servido na URL de produção e repete as consultas. O resumo da execução registra o commit, as migrations aplicadas, o ID do deploy e as verificações concluídas.
+
+#### Configuração inicial
+
+1. Em **GitHub → Settings → Environments**, crie `production` e restrinja a publicação à branch `master`. Configure os valores abaixo nesse ambiente.
+
+   | Tipo | Nome | Valor |
+   | --- | --- | --- |
+   | Secret | `SUPABASE_DB_URL` | URL PostgreSQL do projeto de produção com senha. Use o **Session pooler** na porta 5432 para o runner IPv4, com uma credencial do projeto autorizada a alterar os objetos das migrations e registrar o histórico. |
+   | Secret | `CLOUDFLARE_API_TOKEN` | Token com permissão **Cloudflare Pages: Edit** na conta do projeto existente. |
+   | Variável | `SUPABASE_CA_CERT` | Conteúdo PEM do certificado do banco baixado em **Supabase → Database Settings**. |
+   | Variável | `VITE_SUPABASE_URL` | URL pública do mesmo projeto Supabase. |
+   | Variável | `VITE_SUPABASE_PUBLISHABLE_KEY` | Chave pública do projeto. |
+
+2. Antes do primeiro deploy, autentique o CLI com `npx supabase login`. Na raiz do repositório, rode `npx supabase migration list --remote=aexumeytjrfaqcevujrk`. O argumento é a referência do projeto, então a URL com senha fica fora da saída do `npx`. Compare o histórico remoto com `supabase/migrations`, até `20261209000600` inclusive. Para cada versão manual ausente, confira o SQL original, o estado atual do schema e os efeitos de dados que ainda devem existir. Use uma base de teste com a cadeia já aplicada para comparar definições de funções, tabelas, constraints e permissões. Quando uma versão posterior substituiu uma função, compare com a definição resultante da cadeia e confira a evidência da implantação anterior. Resolva diferenças e versões remotas desconhecidas antes de prosseguir.
+3. Execute `npx supabase migration repair <versão-verificada> --status applied --remote=aexumeytjrfaqcevujrk` apenas para cada versão manual cuja aplicação foi confirmada. Repita `migration list` e confirme que a base histórica está completa. Deixe as versões posteriores pendentes para o job aplicá-las. A primeira publicação falha se a base histórica estiver incompleta.
+
+#### Operação e validação
+
+- Os PRs executam o build e os testes SQL no PostgreSQL local de teste. O banco de produção continua atendendo o build anterior durante o deploy, por isso mudanças de contrato devem funcionar com os dois builds. Divida alterações incompatíveis em releases sucessivos.
+- Os deploys entram na mesma fila. Quando um job chega à frente, ele confere o `HEAD` de `master` e pula um commit superado. O lote SQL e os registros de histórico são confirmados juntos. Se o SQL falhar, o lote é revertido e a etapa de publicação fica bloqueada.
+- Se a publicação falhar após a confirmação do SQL, use **Re-run failed jobs** na execução. Com o commit ainda em `master`, o job confere o histórico e retoma a publicação. Se outro commit já avançou `master`, acompanhe a execução mais recente.
+- Confira um merge sem migrations, em que o resumo deve indicar `No pending migrations` e confirmar a URL pública. Em seguida, confira um merge com migration e frontend, verificando a versão registrada, a publicação do mesmo commit e a mudança na página. Faça testes de erro deliberado de SQL ou de publicação em ambiente isolado. Para merges próximos, confira a fila e compare o SHA da URL pública com o último commit validado e publicado.
+
+Referências: [Supabase migration history](https://supabase.com/docs/guides/deployment/database-migrations), [conexão PostgreSQL com TLS](https://supabase.com/docs/guides/database/psql) e [GitHub Actions concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+
+### Publicação manual de contingência
+
+Se for necessário publicar manualmente, pause publicações do workflow e confira o histórico do Supabase antes de usar o build de `master`:
 
 ```sh
 pnpm test
