@@ -1,9 +1,10 @@
 // Direct Upload API: cf currently exposes deployments but not the asset uploader.
 // https://developers.cloudflare.com/api/resources/pages/subresources/assets/
-import { readFile, readdir } from 'node:fs/promises';
+import { appendFile, readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 
 const project = 'volleyball-scoreboard-results';
@@ -24,7 +25,7 @@ async function walk(directory) {
     }
   }
 }
-await readFile(path.join(root,'index.html'));
+const indexHtml = await readFile(path.join(root,'index.html'));
 await walk(root);
 if (!process.argv.includes('--upload')) {
   console.log(`Dry run: ${files.length} static files from dist-public to ${project}.pages.dev; no API requests.`);
@@ -67,6 +68,26 @@ async function api(endpoint, { method='GET', body, bearer=token } = {}) {
 const base = `/accounts/${account}/pages/projects/${project}`;
 const info = await api(base);
 if (info.production_branch !== 'public' || info.source) throw new Error('Expected the dedicated Direct Upload project and public production branch.');
+const commit = process.env.GITHUB_SHA;
+const publicUrl = `https://${info.subdomain}`;
+if (commit && !/^[a-f0-9]{40}$/.test(commit)) throw new Error('Invalid GitHub commit SHA.');
+
+async function waitForDeployment(id) {
+  const deadline = Date.now() + 180_000;
+  do {
+    const deployment = await api(`${base}/deployments/${id}`);
+    const { name, status } = deployment.latest_stage;
+    if (['failure', 'canceled'].includes(status)) return deployment;
+    if (name === 'deploy' && status === 'success') return deployment;
+    await delay(3_000);
+  } while (Date.now() < deadline);
+  throw new Error(`Timed out waiting for Pages deployment ${id}.`);
+}
+
+if (commit) {
+  const [latest] = await api(`${base}/deployments?env=production&per_page=1`);
+  if (latest) await waitForDeployment(latest.id);
+}
 const { jwt } = await api(`${base}/upload-token`);
 const hashes = [...new Set(files.map(file=>file.key))];
 const missing = new Set(await api('/pages/assets/check-missing', {method:'POST',body:{hashes},bearer:jwt}));
@@ -77,9 +98,35 @@ for (let index=0; index<pending.length; index+=10) {
 await api('/pages/assets/upsert-hashes',{method:'POST',body:{hashes},bearer:jwt});
 const form = new FormData();
 form.set('branch','public');
+if (commit) form.set('commit_hash', commit);
 form.set('manifest', JSON.stringify(Object.fromEntries(files.map(file=>[file.name,file.key]))));
 form.set('_headers',new Blob([await readFile(path.join(root,'_headers'))],{type:'text/plain'}),'_headers');
 const deployment = await api(`${base}/deployments`,{method:'POST',body:form});
 console.log(`Deployment created: ${deployment.id}`);
-console.log(`Public URL: https://${info.subdomain}`);
+console.log(`Public URL: ${publicUrl}`);
 console.log(`Deployment URL: ${deployment.url}`);
+
+if (commit) {
+  const summaryFile = process.env.GITHUB_STEP_SUMMARY;
+  if (summaryFile) await appendFile(summaryFile, `\n### Cloudflare Pages\n\n- Deployment: \`${deployment.id}\`\n- Production: ${publicUrl}\n`);
+  const published = await waitForDeployment(deployment.id);
+  if (published.environment !== 'production' || published.latest_stage.status !== 'success' ||
+      published.deployment_trigger?.metadata?.commit_hash !== commit) {
+    throw new Error(`Pages deployment ${deployment.id} did not publish commit ${commit} to production.`);
+  }
+  const deadline = Date.now() + 90_000;
+  do {
+    try {
+      const live = await fetch(`${publicUrl}/?release=${commit}`, { signal: AbortSignal.timeout(10_000) });
+      if (live.ok && indexHtml.equals(Buffer.from(await live.arrayBuffer()))) {
+        console.log(`Production URL is serving the exact index.html built for ${commit}.`);
+        if (summaryFile) await appendFile(summaryFile, '- Production URL verified against the deployed build.\n');
+        break;
+      }
+    } catch (error) {
+      console.warn(`Production check will retry: ${error.message}`);
+    }
+    if (Date.now() >= deadline) throw new Error('Production URL is not serving the expected build.');
+    await delay(3_000);
+  } while (true);
+}
