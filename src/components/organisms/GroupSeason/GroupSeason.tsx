@@ -14,10 +14,10 @@ import {
   TableHead,
   TableRow,
   TableSortLabel,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
-import { percentage, pointAverage } from '../../../game/playerRates';
 import { publicGroupHref, publicPlayerHref } from '../../../public/routes';
 import type { GroupHrefOptions, GroupRoute } from '../../../public/routeTypes';
 import type * as Models from '../../../remote/models';
@@ -25,18 +25,15 @@ import type { RpcClient } from '../../../remote/transport';
 import { ListPagination } from '../../molecules/ListPagination';
 import { SeasonFilters } from '../../molecules/SeasonFilters';
 import { SectionNavigation } from '../../molecules/SectionNavigation';
+import {
+  formatPlayerStatistic,
+  playerStatisticsColumns,
+  playerStatisticValue,
+  type PlayerStatisticsColumn,
+} from '../../playerStatistics';
 import type { AsyncAction } from '../../types';
 import { MatchCard } from '../MatchCard';
 
-const sortablePlayerColumns = [
-  ['points_per_set', 'Points per set'],
-  ['points', 'Points'],
-  ['matches', 'Matches'],
-  ['wins', 'Wins'],
-  ['winRate', 'Win rate'],
-  ['days', 'Attendance'],
-] as const;
-type PlayerColumn = (typeof sortablePlayerColumns)[number][0];
 type SortDirection = 'asc' | 'desc';
 
 export type GroupSeasonProps = {
@@ -57,7 +54,7 @@ export const GroupSeason = ({
   hideNavigation = false,
   client,
 }: GroupSeasonProps) => {
-  const [sort, setSort] = useState<{ column: PlayerColumn; direction: SortDirection }>({
+  const [sort, setSort] = useState<{ column: PlayerStatisticsColumn; direction: SortDirection }>({
     column: 'points_per_set',
     direction: 'desc',
   });
@@ -70,20 +67,10 @@ export const GroupSeason = ({
   const title = data.catalog.selection?.name;
   const groupHref = (groupId: string, options: GroupHrefOptions) =>
     publicGroupHref(groupId, { seasonId, ...options });
-  const attendanceDays = data.attendance_day_count;
-  const hasAttendance = Number.isInteger(attendanceDays) && attendanceDays > 0;
-  const sortValue = (
-    player: Models.SeasonGroupSummary['players'][number],
-    column: PlayerColumn,
-  ) => {
-    if (column === 'winRate') return player.matches > 0 ? player.wins / player.matches : null;
-    if (column === 'days' && !hasAttendance) return null;
-    return player[column];
-  };
   const players = [...data.players].sort((a, b) => {
     const direction = sort.direction === 'asc' ? 1 : -1;
-    const first = sortValue(a, sort.column);
-    const second = sortValue(b, sort.column);
+    const first = playerStatisticValue(a, sort.column);
+    const second = playerStatisticValue(b, sort.column);
     if (first == null) return second == null ? 0 : 1;
     if (second == null) return -1;
     return direction * (first - second);
@@ -229,12 +216,21 @@ export const GroupSeason = ({
               <Table
                 size="small"
                 aria-label={title ? `Player statistics for season ${title}` : 'Player statistics'}
-                sx={{ minWidth: 740 }}
+                sx={{ minWidth: 640 }}
               >
                 <TableHead>
                   <TableRow>
-                    <TableCell>Player</TableCell>
-                    {sortablePlayerColumns.map(([column, label]) => {
+                    <TableCell>
+                      <Tooltip
+                        title="Player name. Select a name to open the player’s profile."
+                        describeChild
+                        arrow
+                        slotProps={{ popper: { popperOptions: { strategy: 'fixed' } } }}
+                      >
+                        <span tabIndex={0}>Name</span>
+                      </Tooltip>
+                    </TableCell>
+                    {playerStatisticsColumns.map(({ key: column, label, description }) => {
                       const active = sort.column === column;
                       return (
                         <TableCell
@@ -242,26 +238,33 @@ export const GroupSeason = ({
                           align="right"
                           sortDirection={active ? sort.direction : false}
                         >
-                          <TableSortLabel
-                            active={active}
-                            direction={active ? sort.direction : 'desc'}
-                            IconComponent={active ? undefined : UnfoldMore}
-                            onClick={() =>
-                              setSort((current) => ({
-                                column,
-                                direction:
-                                  current.column === column && current.direction === 'desc'
-                                    ? 'asc'
-                                    : 'desc',
-                              }))
-                            }
-                            sx={{
-                              whiteSpace: 'nowrap',
-                              '& .MuiTableSortLabel-icon': { opacity: active ? 1 : 0.55 },
-                            }}
+                          <Tooltip
+                            title={description}
+                            describeChild
+                            arrow
+                            slotProps={{ popper: { popperOptions: { strategy: 'fixed' } } }}
                           >
-                            {label}
-                          </TableSortLabel>
+                            <TableSortLabel
+                              active={active}
+                              direction={active ? sort.direction : 'desc'}
+                              IconComponent={active ? undefined : UnfoldMore}
+                              onClick={() =>
+                                setSort((current) => ({
+                                  column,
+                                  direction:
+                                    current.column === column && current.direction === 'desc'
+                                      ? 'asc'
+                                      : 'desc',
+                                }))
+                              }
+                              sx={{
+                                whiteSpace: 'nowrap',
+                                '& .MuiTableSortLabel-icon': { opacity: active ? 1 : 0.55 },
+                              }}
+                            >
+                              {label}
+                            </TableSortLabel>
+                          </Tooltip>
                         </TableCell>
                       );
                     })}
@@ -292,18 +295,9 @@ export const GroupSeason = ({
                           />
                         )}
                       </TableCell>
-                      <TableCell align="right">{pointAverage(player.points_per_set)}</TableCell>
-                      <TableCell align="right">{player.points}</TableCell>
-                      {[
-                        player.matches,
-                        player.wins,
-                        percentage(player.wins, player.matches),
-                        hasAttendance
-                          ? `${player.days} / ${attendanceDays} · ${percentage(player.days, attendanceDays)}`
-                          : '—',
-                      ].map((value, i) => (
-                        <TableCell key={i} align="right">
-                          {value}
+                      {playerStatisticsColumns.map(({ key }) => (
+                        <TableCell key={key} align="right">
+                          {formatPlayerStatistic(player, key)}
                         </TableCell>
                       ))}
                     </TableRow>
@@ -320,13 +314,6 @@ export const GroupSeason = ({
               sx={{ display: { xs: 'block', sm: 'none' }, mt: 1 }}
             >
               Swipe the table sideways to see all columns.
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-              Win rate = wins ÷ matches played. Attendance = days played ÷ days with recorded
-              participants in this season, counting each recorded date once. Days without player
-              records are excluded. A dash means there is no basis for a percentage. Playing for
-              both teams during competitive sets gives no individual win. Training team changes do
-              not affect victories. Unfinished matches grant no victory.
             </Typography>
             {data.fallback_dates > 0 && (
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>

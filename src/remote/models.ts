@@ -151,6 +151,7 @@ interface PlayerStatistics {
 interface PlayerSetStatistics {
   sets_played: number;
   points_per_set: number | null;
+  set_win_rate: number | null;
 }
 interface PublicPlayer extends RegisteredPlayer, PlayerStatistics {
   preferred_positions: string[];
