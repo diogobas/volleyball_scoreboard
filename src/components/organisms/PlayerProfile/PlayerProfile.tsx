@@ -1,4 +1,19 @@
-import { Alert, Box, Button, Chip, Paper, Stack, Typography } from '@mui/material';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Paper,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Tooltip,
+  Typography,
+} from '@mui/material';
 import { positionLabel, sexLabel } from '../../../game/playerProfile';
 import { percentage, pointAverage } from '../../../game/playerRates';
 import {
@@ -10,6 +25,7 @@ import type { GroupHrefOptions, GroupRoute } from '../../../public/routeTypes';
 import type * as Models from '../../../remote/models';
 import { ListPagination } from '../../molecules/ListPagination';
 import { SeasonFilters } from '../../molecules/SeasonFilters';
+import { formatPlayerStatistic, playerStatisticsColumns } from '../../playerStatistics';
 import type { AsyncAction } from '../../types';
 import { MatchCard } from '../MatchCard';
 import { PlayerProfileEdit } from '../PlayerProfileEdit';
@@ -130,6 +146,35 @@ export const PlayerProfile = ({ data, route, loading, refresh }: PlayerProfilePr
         <Typography component="h2" variant="h5" sx={{ mb: 2 }}>
           Statistics{catalog.selection && ` · ${catalog.selection.name}`}
         </Typography>
+        <TableContainer component={Paper} variant="outlined" sx={{ mb: 2 }}>
+          <Table size="small" aria-label="Player statistics summary">
+            <TableHead>
+              <TableRow>
+                {playerStatisticsColumns.map(({ key, label, description }) => (
+                  <TableCell key={key} scope="col" align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    <Tooltip
+                      title={description}
+                      describeChild
+                      arrow
+                      slotProps={{ popper: { popperOptions: { strategy: 'fixed' } } }}
+                    >
+                      <span tabIndex={0}>{label}</span>
+                    </Tooltip>
+                  </TableCell>
+                ))}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              <TableRow>
+                {playerStatisticsColumns.map(({ key }) => (
+                  <TableCell key={key} align="right">
+                    {formatPlayerStatistic(stats, key)}
+                  </TableCell>
+                ))}
+              </TableRow>
+            </TableBody>
+          </Table>
+        </TableContainer>
         <Box
           sx={{
             display: 'grid',
@@ -142,22 +187,19 @@ export const PlayerProfile = ({ data, route, loading, refresh }: PlayerProfilePr
         >
           {(
             [
-              [stats.points, 'Points'],
               [stats.matches, 'Matches'],
               [stats.wins, 'Wins'],
-              [percentage(stats.wins, stats.matches), 'Win rate'],
+              [
+                pointAverage(stats.matches > 0 ? stats.points / stats.matches : null),
+                'Points per match',
+              ],
+              [formatPlayerStatistic(stats, 'points_per_set'), 'Points per set'],
               [
                 stats.attendance_day_count > 0
                   ? `${stats.days} / ${stats.attendance_day_count} · ${percentage(stats.days, stats.attendance_day_count)}`
                   : '—',
                 'Attendance',
               ],
-              [
-                pointAverage(stats.matches > 0 ? stats.points / stats.matches : null),
-                'Points per match',
-              ],
-              [pointAverage(stats.points_per_set), 'Points per set'],
-              [stats.sets_played ?? 0, 'Sets played'],
             ] as const
           ).map(([value, label]) => (
             <Paper key={label} variant="outlined" sx={{ p: 2 }}>

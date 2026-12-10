@@ -17,3 +17,4 @@ artifacts/
 *.jks
 *.keystore
 android/keystore.properties
+.supabase-staging.local/
